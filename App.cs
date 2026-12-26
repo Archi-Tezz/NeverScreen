@@ -1,0 +1,216 @@
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+[assembly:System.Reflection.AssemblyTitle("NeverScreen")]
+[assembly:System.Reflection.AssemblyProduct("NeverScreen")]
+[assembly:System.Reflection.AssemblyCompany("Archi x NeverMoreTeam")]
+[assembly:System.Reflection.AssemblyCopyright("Archi x NeverMoreTeam")]
+namespace NeverScreen {
+internal static class Native {
+    [DllImport("user32.dll")] internal static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+    [DllImport("user32.dll")] internal static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] internal static extern bool RegisterHotKey(IntPtr hwnd,int id,uint modifiers,uint key);
+    [DllImport("user32.dll")] internal static extern bool UnregisterHotKey(IntPtr hwnd,int id);
+    [DllImport("user32.dll")] internal static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] internal static extern bool DestroyIcon(IntPtr icon);
+}
+internal static class Theme {
+    public static Color Panel=Color.FromArgb(33,29,39), ButtonColor=Color.FromArgb(57,47,63), Accent=Color.FromArgb(104,63,92);
+    public static Font Font=new Font("Segoe UI",10);
+    public static Icon Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+    public static Button Button(string text,bool accent=false) {
+        var b=new Button{Text=text,AutoSize=true,Height=32,Padding=new Padding(5,1,5,1),Font=Font,BackColor=accent?Accent:ButtonColor,ForeColor=Color.White,FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand};
+        b.FlatAppearance.BorderSize=0; return b;
+    }
+    public static string Prompt(IWin32Window owner,string title,string label,string initial) {
+        using(var f=new Form{Text=title,Icon=Icon,Font=Font,BackColor=Panel,ForeColor=Color.White,StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,ClientSize=new Size(400,135),MinimizeBox=false,MaximizeBox=false}) {
+            var input=new TextBox{Text=initial,Left=16,Top=43,Width=368};
+            var ok=Button("Готово",true);ok.Location=new Point(300,85);ok.DialogResult=DialogResult.OK;
+            f.Controls.AddRange(new Control[]{new Label{Text=label,Left=16,Top=14,AutoSize=true},input,ok}); f.AcceptButton=ok; f.ActiveControl=input;
+            return f.ShowDialog(owner)==DialogResult.OK?input.Text:null;
+        }
+    }
+}
+internal static class Settings {
+    const string Key=@"HKEY_CURRENT_USER\Software\NeverScreen";
+    public static string Folder {get{return (string)Registry.GetValue(Key,"Folder",null)??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),"NeverScreen");}}
+    public static string Pattern {get{return (string)Registry.GetValue(Key,"Pattern",null)??"Снимок_{date}_{time}";}}
+    static string Name(string pattern,DateTime now) {
+        var name=pattern.Replace("{date}",now.ToString("yyyy-MM-dd")).Replace("{time}",now.ToString("HH-mm-ss"));
+        if(String.IsNullOrWhiteSpace(name)||name.IndexOfAny(Path.GetInvalidFileNameChars())>=0||name.Trim()!=name||name.EndsWith(".")||System.Text.RegularExpressions.Regex.IsMatch(name,@"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|$)",System.Text.RegularExpressions.RegexOptions.IgnoreCase)) throw new ArgumentException("Введите допустимое имя файла Windows.");
+        return name;
+    }
+    public static string Save(Bitmap b) {
+        string folder=Folder,stem=Name(Pattern,DateTime.Now); Directory.CreateDirectory(folder);
+        for(int i=0;;i++) {
+            string path=Path.Combine(folder,stem+(i==0?"":"_"+i)+".png"); FileStream stream;
+            try{stream=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None);}catch(IOException){if(File.Exists(path))continue;throw;}
+            try{using(stream)b.Save(stream,ImageFormat.Png);}catch{File.Delete(path);throw;}return path;
+        }
+    }
+    public static void ChooseFolder(){using(var d=new FolderBrowserDialog{Description="Папка для снимков PNG",SelectedPath=Folder})if(d.ShowDialog()==DialogResult.OK)Registry.SetValue(Key,"Folder",d.SelectedPath);}
+    public static void ChoosePattern() {
+        string s=Theme.Prompt(null,"Имя файла PNG","Шаблон имени   ·   {date} — дата, {time} — время",Pattern);
+        if(s!=null){Name(s,DateTime.Now);Registry.SetValue(Key,"Pattern",s);}
+    }
+}
+internal class Overlay : Form {
+    readonly Bitmap desktop;
+    Point anchor,tip; bool active;
+    Editor editor;
+    bool replacing,oldToolsVisible;
+    FrameGrip grip;
+    Rectangle monitor;
+    public Overlay(Rectangle bounds,Bitmap b) {
+        desktop=b; FormBorderStyle=FormBorderStyle.None; AutoScaleMode=AutoScaleMode.None; StartPosition=FormStartPosition.Manual;
+        Bounds=bounds; TopMost=true; ShowInTaskbar=false; DoubleBuffered=true; Cursor=Cursors.Cross; KeyPreview=true;
+    }
+    protected override void OnShown(EventArgs e){base.OnShown(e);Native.SetForegroundWindow(Handle);Activate();Focus();}
+    protected override void OnPaint(PaintEventArgs e) {
+        var g=e.Graphics; g.DrawImageUnscaled(desktop,0,0);
+        using(var dim=new SolidBrush(Color.FromArgb(133,10,15,23)))g.FillRectangle(dim,ClientRectangle);
+        if(editor!=null && !replacing){
+            var border=editor.Bounds;border.Inflate(1,1);
+            using(var pen=new Pen(Color.FromArgb(224,195,156)))g.DrawRectangle(pen,border.X,border.Y,border.Width-1,border.Height-1);
+            return;
+        }
+        var r=Editor.Span(anchor,tip);
+        if(active && r.Width>0 && r.Height>0) {
+            g.DrawImage(desktop,r,r,GraphicsUnit.Pixel);g.DrawRectangle(Pens.Thistle,r);
+            string size=r.Width+" × "+r.Height; var s=TextRenderer.MeasureText(size,Theme.Font);
+            var tag=new Rectangle(Math.Min(r.Left,Width-s.Width-12),Math.Max(0,r.Top-s.Height-7),s.Width+10,s.Height+6);
+            using(var brush=new SolidBrush(Theme.Panel))g.FillRectangle(brush,tag);TextRenderer.DrawText(g,size,Theme.Font,tag,Color.White);
+        } else {
+            var screen=Screen.FromPoint(Cursor.Position).Bounds;
+            var tag=new Rectangle(screen.Left-Left+20,screen.Top-Top+20,320,40);
+            using(var brush=new SolidBrush(Theme.Panel))g.FillRectangle(brush,tag);TextRenderer.DrawText(g,"Выделите область   ·   Esc — отмена",Theme.Font,tag,Color.White);
+        }
+    }
+    protected override void OnMouseDown(MouseEventArgs e){if(e.Button==MouseButtons.Right){Close();return;} if(e.Button==MouseButtons.Left){BeginSelection();anchor=tip=e.Location;active=true;Capture=true;Invalidate();}}
+    protected override void OnMouseMove(MouseEventArgs e){if(active){tip=e.Location;Invalidate();}}
+    protected override void OnMouseUp(MouseEventArgs e){
+        if(!active||e.Button!=MouseButtons.Left)return;active=false;Capture=false;
+        var r=Rectangle.Intersect(ClientRectangle,Editor.Span(anchor,e.Location));
+        if(r.Width<1 || r.Height<1){Invalidate();return;}
+        if(editor!=null){grip.Dispose();editor.Dispose();}replacing=false;
+        monitor=RectangleToClient(Screen.FromPoint(PointToScreen(e.Location)).Bounds);
+        editor=new Editor(desktop,r);grip=new FrameGrip(editor,ClientRectangle);
+        Controls.Add(editor);Controls.Add(grip);grip.BringToFront();Controls.Add(editor.Tools);editor.Tools.BringToFront();
+        editor.FrameChanged+=PositionEditor;editor.Reselect+=BeginSelection;
+        PositionEditor();editor.Select();Cursor=Cursors.Default;Invalidate();
+    }
+    void PositionEditor(){
+        var r=editor.Frame;editor.Bounds=r;grip.Align();
+        var bar=editor.Tools;var size=bar.GetPreferredSize(Size.Empty);
+        // Предпочитаем место снаружи рамки на мониторе, где пользователь отпустил мышь.
+        const int gap=5;
+        int x=Math.Max(monitor.Left,Math.Min(r.Right-size.Width,monitor.Right-size.Width));
+        int y=r.Bottom+gap;
+        if(y+size.Height>monitor.Bottom){
+            y=r.Top-gap-size.Height;
+            if(y<monitor.Top){
+                y=Math.Max(monitor.Top,Math.Min(r.Top+gap,monitor.Bottom-size.Height));
+                if(r.Right+gap+size.Width<=monitor.Right)x=r.Right+gap;
+                else if(r.Left-gap-size.Width>=monitor.Left)x=r.Left-gap-size.Width;
+            }
+        }
+        bar.Location=new Point(x,Math.Max(monitor.Top,Math.Min(y,monitor.Bottom-size.Height)));
+        Invalidate();
+    }
+    void BeginSelection(){
+        if(editor==null || replacing)return;
+        oldToolsVisible=editor.Tools.Visible;replacing=true;editor.Hide();grip.Hide();editor.Tools.Hide();Cursor=Cursors.Cross;Focus();Invalidate();
+    }
+    protected override bool ProcessCmdKey(ref Message msg,Keys key){
+        if(grip!=null && grip.Dragging){if(key==Keys.Escape)grip.Finish(false);return true;}
+        if(key==Keys.Escape && replacing){active=false;Capture=false;replacing=false;editor.Show();grip.Show();editor.Tools.Visible=oldToolsVisible;editor.Select();Cursor=Cursors.Default;Invalidate();return true;}
+        if(key==Keys.R && editor!=null){BeginSelection();return true;}
+        if(key==Keys.Escape){Close();return true;}
+        if(editor!=null && !replacing && editor.HandleShortcut(key))return true;
+        return base.ProcessCmdKey(ref msg,key);
+    }
+}
+internal class Hotkeys : NativeWindow,IDisposable {
+    delegate IntPtr KeyboardProc(int code,IntPtr message,IntPtr data);
+    [DllImport("user32.dll",SetLastError=true)] static extern IntPtr SetWindowsHookEx(int type,KeyboardProc callback,IntPtr module,uint thread);
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);
+    [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr hook);
+    [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr hook,int code,IntPtr message,IntPtr data);
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd,int message,IntPtr w,IntPtr l);
+    IntPtr hook,target; KeyboardProc callback; bool held;
+    public bool Primary,Backup; public bool Hooked { get {return hook!=IntPtr.Zero;} } readonly Action capture;
+    public Hotkeys(Action action){capture=action;CreateHandle(new CreateParams());
+        target=Handle;
+        Primary=Native.RegisterHotKey(Handle,1,0x4000,0x2c);
+        Backup=Native.RegisterHotKey(Handle,2,0x4003,0x77); // Ctrl+Alt+F8
+        if(!Primary){callback=OnKeyboard;hook=SetWindowsHookEx(13,callback,GetModuleHandle(null),0);}
+    }
+    // В резервном режиме реагируем только на VK_SNAPSHOT. Захват выполняет UI-поток после выхода из callback.
+    IntPtr OnKeyboard(int code,IntPtr message,IntPtr data) {
+        if(code>=0 && Marshal.ReadInt32(data)==0x2c) {
+            int msg=message.ToInt32();
+            if((msg==0x101||msg==0x105) && held){held=false;return new IntPtr(1);}
+            if(msg==0x100 && GetAsyncKeyState(0x10)>=0 && GetAsyncKeyState(0x11)>=0 && GetAsyncKeyState(0x12)>=0 && GetAsyncKeyState(0x5b)>=0 && GetAsyncKeyState(0x5c)>=0){
+                if(!held)PostMessage(target,0x8001,IntPtr.Zero,IntPtr.Zero);held=true;return new IntPtr(1);
+            }
+        }
+        return CallNextHookEx(hook,code,message,data);
+    }
+    protected override void WndProc(ref Message m){if(m.Msg==0x312||m.Msg==0x8001)capture();else base.WndProc(ref m);}
+    public void Dispose(){if(Hooked)UnhookWindowsHookEx(hook);Native.UnregisterHotKey(Handle,1);Native.UnregisterHotKey(Handle,2);DestroyHandle();}
+}
+internal class Tray : ApplicationContext {
+    readonly NotifyIcon icon; readonly Hotkeys keys; readonly System.Windows.Forms.Timer timer;
+    readonly EventWaitHandle ready;
+    bool busy;
+    public Tray(){
+        timer=new System.Windows.Forms.Timer{Interval=160};timer.Tick+=delegate{timer.Stop();Capture();};
+        keys=new Hotkeys(Request);
+        var menu=new ContextMenuStrip{Font=new Font("Segoe UI",9),ShowImageMargin=false,BackColor=Theme.Panel,ForeColor=Color.WhiteSmoke,Padding=new Padding(2),Renderer=new MenuStyle()};
+        var shot=Item(menu.Items,"Снять область",Request);
+        shot.ShortcutKeyDisplayString=keys.Primary||keys.Hooked?"PrtScn":keys.Backup?"Ctrl+Alt+F8":"";
+        var settings=new ToolStripMenuItem("Сохранение");menu.Items.Add(settings);
+        settings.DropDown.BackColor=Theme.Panel;settings.DropDown.ForeColor=Color.WhiteSmoke;
+        Item(settings.DropDownItems,"Папка…",Settings.ChooseFolder);
+        Item(settings.DropDownItems,"Имя файла…",Settings.ChoosePattern);
+        Item(menu.Items,"Выход",ExitThread);
+        icon=new NotifyIcon{Icon=Theme.Icon,Text="NeverScreen · Archi x NeverMoreTeam",ContextMenuStrip=menu,Visible=true};
+        icon.DoubleClick+=delegate{Request();};
+        // Событие позволяет установщику проверить запуск и регистрацию клавиши.
+        ready=new EventWaitHandle(true,EventResetMode.ManualReset,@"Local\NeverScreen.Ready."+ (keys.Primary?"PrintScreen":keys.Hooked?"Hook":keys.Backup?"Fallback":"Tray"));
+    }
+    static ToolStripMenuItem Item(ToolStripItemCollection items,string name,Action a){var i=new ToolStripMenuItem(name);items.Add(i);i.Padding=new Padding(4,2,4,2);i.Click+=delegate{try{a();}catch(Exception ex){MessageBox.Show(ex.Message,"NeverScreen");}};return i;}
+    void Request(){if(!busy){busy=true;timer.Start();}}
+    void Capture(){
+        try {
+            var bounds=SystemInformation.VirtualScreen;
+            using(var desktop=new Bitmap(bounds.Width,bounds.Height,PixelFormat.Format24bppRgb)){
+                using(var g=Graphics.FromImage(desktop))g.CopyFromScreen(bounds.Location,Point.Empty,bounds.Size);
+                using(var overlay=new Overlay(bounds,desktop))overlay.ShowDialog();
+            }
+        }catch(Exception ex){MessageBox.Show(ex.Message,"Ошибка захвата");}finally{busy=false;}
+    }
+    protected override void ExitThreadCore(){ready.Dispose();timer.Dispose();keys.Dispose();icon.Visible=false;icon.Dispose();base.ExitThreadCore();}
+}
+internal class MenuStyle : ToolStripProfessionalRenderer {
+    protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e){
+        using(var b=new SolidBrush(e.Item.Selected?Theme.Accent:Theme.Panel))e.Graphics.FillRectangle(b,new Rectangle(Point.Empty,e.Item.Size));
+    }
+}
+internal static class Program {
+    [STAThread] static void Main(){
+        try{Native.SetProcessDpiAwarenessContext(new IntPtr(-4));}catch(EntryPointNotFoundException){Native.SetProcessDPIAware();}
+        bool first; using(var mutex=new Mutex(true,@"Local\NeverScreen.App",out first)) {
+            if(!first)return;Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);Application.Run(new Tray());
+        }
+    }
+}
+}
