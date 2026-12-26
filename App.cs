@@ -9,6 +9,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly:System.Reflection.AssemblyTitle("NeverScreen")]
+[assembly:System.Reflection.AssemblyVersion("1.1.0.0")]
 [assembly:System.Reflection.AssemblyProduct("NeverScreen")]
 [assembly:System.Reflection.AssemblyCompany("Archi x NeverMoreTeam")]
 [assembly:System.Reflection.AssemblyCopyright("Archi x NeverMoreTeam")]
@@ -67,6 +68,17 @@ internal class Overlay : Form {
     Editor editor;
     bool replacing,oldToolsVisible;
     FrameGrip grip;
+    TranslationCard translation;
+    void HideTranslation(){if(translation!=null){translation.Dispose();translation=null;}}
+    void ShowTranslation(){
+        HideTranslation();
+        translation=new TranslationCard();Controls.Add(translation);
+        var bar=editor.Tools.Bounds;
+        int x=Math.Max(monitor.Left,Math.Min(bar.Right-translation.Width,monitor.Right-translation.Width));
+        int y=bar.Bottom+4;
+        if(y+translation.Height>monitor.Bottom)y=Math.Max(monitor.Top,bar.Top-translation.Height-4);
+        translation.Location=new Point(x,y);translation.BringToFront();translation.Run(editor.TranslationImage());
+    }
     Rectangle monitor;
     public Overlay(Rectangle bounds,Bitmap b) {
         desktop=b; FormBorderStyle=FormBorderStyle.None; AutoScaleMode=AutoScaleMode.None; StartPosition=FormStartPosition.Manual;
@@ -103,10 +115,11 @@ internal class Overlay : Form {
         monitor=RectangleToClient(Screen.FromPoint(PointToScreen(e.Location)).Bounds);
         editor=new Editor(desktop,r);grip=new FrameGrip(editor,ClientRectangle);
         Controls.Add(editor);Controls.Add(grip);grip.BringToFront();Controls.Add(editor.Tools);editor.Tools.BringToFront();
-        editor.FrameChanged+=PositionEditor;editor.Reselect+=BeginSelection;
+        editor.FrameChanged+=PositionEditor;editor.Reselect+=BeginSelection;editor.TranslateSelection+=ShowTranslation;
         PositionEditor();editor.Select();Cursor=Cursors.Default;Invalidate();
     }
     void PositionEditor(){
+        HideTranslation();
         var r=editor.Frame;editor.Bounds=r;grip.Align();
         var bar=editor.Tools;var size=bar.GetPreferredSize(Size.Empty);
         // Предпочитаем место снаружи рамки на мониторе, где пользователь отпустил мышь.
@@ -126,6 +139,7 @@ internal class Overlay : Form {
     }
     void BeginSelection(){
         if(editor==null || replacing)return;
+        HideTranslation();
         oldToolsVisible=editor.Tools.Visible;replacing=true;editor.Hide();grip.Hide();editor.Tools.Hide();Cursor=Cursors.Cross;Focus();Invalidate();
     }
     protected override bool ProcessCmdKey(ref Message msg,Keys key){

@@ -18,6 +18,8 @@ internal class Editor : UserControl {
     public readonly FlowLayoutPanel Tools=new FlowLayoutPanel();
     public Rectangle Frame {get{return scene.Frame;}}
     public event Action FrameChanged,Reselect;
+    public event Action TranslateSelection;
+    public Bitmap TranslationImage(){return scene.Render(Frame);}
     readonly ToolTip hints=new ToolTip();
     readonly ContextMenuStrip more=new ContextMenuStrip();
     readonly List<ToolButton> modes=new List<ToolButton>();
@@ -55,6 +57,7 @@ internal class Editor : UserControl {
         extra=Add(bar,"\uE712","Дополнительные инструменты",delegate{ShowTools(extra);});
         Add(bar,"\uE7A7","Отменить · Ctrl+Z",delegate{History(undo,redo);});
         Add(bar,"\uE74E","Сохранить PNG · Ctrl+S",Save);
+        Add(bar,"EN","Перевести EN → RU · распознанный текст будет отправлен в MyMemory",delegate{if(TranslateSelection!=null)TranslateSelection();});
         Add(bar,"\uE8C8","Скопировать снимок и закрыть · Ctrl+C",CopyClose,true);
         canvas.Dock=DockStyle.Fill;Controls.Add(canvas);
         canvas.Paint+=PaintCanvas; canvas.MouseDown+=Down; canvas.MouseMove+=MoveMouse; canvas.MouseUp+=Up;

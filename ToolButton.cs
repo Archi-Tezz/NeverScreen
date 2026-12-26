@@ -46,7 +46,7 @@ internal sealed class ToolButton : Button {
                 else if(AccessibleName=="Выбор"){g.DrawPolygon(pen,new[]{new Point(-6,-9),new Point(8,1),new Point(1,2),new Point(-3,9)});}
                 else{for(int y=-1;y<2;y++)for(int x=-1;x<2;x++)if((x+y)%2==0)g.FillRectangle(brush,x*6-2,y*6-2,4,4);else g.DrawRectangle(pen,x*6-2,y*6-2,3,3);}
             }g.Restore(state);
-        }else TextRenderer.DrawText(g,glyph,glyphFont,r,fg,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);
+        }else TextRenderer.DrawText(g,glyph,glyph=="EN"?Theme.Font:glyphFont,r,fg,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding);
         if(Focused && ShowFocusCues)ControlPaint.DrawFocusRectangle(g,Rectangle.Inflate(r,-3,-3),fg,bg);
     }
     protected override void Dispose(bool disposing){if(disposing){timer.Dispose();glyphFont.Dispose();}base.Dispose(disposing);}
