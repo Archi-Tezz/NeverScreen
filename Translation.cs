@@ -45,7 +45,7 @@ internal static class Translator {
         if(engine==null)throw new InvalidOperationException("Добавьте компонент распознавания текста для английского языка в настройках языков Windows.");
         using(var stream=new InMemoryRandomAccessStream()){
             using(var bytes=new MemoryStream()){
-                image.Save(bytes,ImageFormat.Png);
+                image.Save(bytes,ImageFormat.Bmp);
                 using(var writer=new DataWriter(stream.GetOutputStreamAt(0))){
                     writer.WriteBytes(bytes.ToArray());await AwaitResult<uint>(writer.StoreAsync(),cancel);
                 }
@@ -81,6 +81,7 @@ internal static class Translator {
         }
         var bg=samples.OrderBy(c=>c.GetBrightness()).ElementAt(samples.Count/2);
         using(var fill=new SolidBrush(bg))output.FillRectangle(fill,box);
+        if(string.IsNullOrWhiteSpace(translation))return;
         using(var path=new GraphicsPath())using(var family=new FontFamily("Segoe UI"))
         using(var ink=new SolidBrush(bg.GetBrightness()>.53?Color.FromArgb(22,22,22):Color.WhiteSmoke)){
             path.AddString(translation,family,0,32,System.Drawing.Point.Empty,StringFormat.GenericTypographic);
@@ -91,12 +92,45 @@ internal static class Translator {
             }
         }
     }
+    internal static List<List<Line>> Paragraphs(IEnumerable<Line> lines){
+        var groups=new List<List<Line>>();List<Line> group=null;Line previous=null;
+        foreach(var line in lines){
+            var r=line.Bounds;int h=r.Height;
+            bool continues=previous!=null && r.Top>=previous.Bounds.Top+h/2 &&
+                r.Top-previous.Bounds.Bottom<=Math.Max(5,h) &&
+                Math.Abs(previous.Bounds.Height-h)<=Math.Max(3,h/3) &&
+                Math.Abs(r.Left-group[0].Bounds.Left)<=Math.Max(8,h*2) &&
+                previous.Text.Contains(" ") && line.Text.Contains(" ");
+            if(!continues){group=new List<Line>();groups.Add(group);}
+            group.Add(line);previous=line;
+        }
+        return groups;
+    }
+    // Раскладываем перевод по исходным строкам; промежутки между ними остаются прозрачными.
+    internal static void DrawParagraph(Graphics g,Bitmap source,List<Line> lines,string text){
+        var words=text.Split(new[]{' ','\r','\n','\t'},StringSplitOptions.RemoveEmptyEntries);
+        int pos=0,remainingWidth=lines.Sum(l=>l.Bounds.Width);
+        for(int i=0;i<lines.Count;i++){
+            int begin=pos;
+            if(i==lines.Count-1)pos=words.Length;
+            else if(pos<words.Length){
+                int remaining=0;for(int j=pos;j<words.Length;j++)remaining+=words[j].Length+1;
+                double target=(double)remaining*lines[i].Bounds.Width/remainingWidth;
+                int used=words[pos++].Length+1;
+                while(pos<words.Length-(lines.Count-i-1) && used+(words[pos].Length+1)*.5<target)used+=words[pos++].Length+1;
+            }
+            ReplaceLine(g,source,lines[i].Bounds,string.Join(" ",words,begin,pos-begin));
+            remainingWidth-=lines[i].Bounds.Width;
+        }
+    }
     static IEnumerable<string> Parts(string text){
         // Лимит сервиса на сегмент задан в байтах UTF-8.
         while(Encoding.UTF8.GetByteCount(text)>480){
             int cut=Math.Min(480,text.Length);
             while(Encoding.UTF8.GetByteCount(text.Substring(0,cut))>480 || char.IsHighSurrogate(text[cut-1]))cut--;
-            int space=text.LastIndexOf(' ',cut-1);if(space>0)cut=space;
+            int sentence=text.LastIndexOfAny(new[]{'.','!','?'},cut-1);
+            if(sentence>=0 && sentence+1<text.Length && char.IsWhiteSpace(text[sentence+1]))cut=sentence+1;
+            else {int space=text.LastIndexOf(' ',cut-1);if(space>0)cut=space;}
             yield return text.Substring(0,cut);text=text.Substring(cut).TrimStart();
         }
         if(text.Length>0)yield return text;

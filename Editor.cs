@@ -45,15 +45,16 @@ internal class Editor : UserControl {
                 var translated=new List<string>();
                 string problem=null;int index=0;
                 lines=lines.Where(l=>System.Text.RegularExpressions.Regex.IsMatch(l.Text,"[A-Za-z]")).ToList();
+                var paragraphs=Translator.Paragraphs(lines);
                 using(var overlay=new Bitmap(src.Width,src.Height)){
-                    foreach(var line in lines){
+                    foreach(var paragraph in paragraphs){
                         token.ThrowIfCancellationRequested();
-                        Status("Перевод строки "+(++index)+" из "+lines.Count+"…");
+                        Status("Перевод абзаца "+(++index)+" из "+paragraphs.Count+"…");
                         string text;
-                        try{text=await Translator.Translate(line.Text,token);}
+                        try{text=await Translator.Translate(string.Join(" ",paragraph.Select(l=>l.Text)),token);}
                         catch(Exception ex){token.ThrowIfCancellationRequested();problem=Translator.ErrorText(ex);break;}
                         token.ThrowIfCancellationRequested();
-                        using(var g=Graphics.FromImage(overlay))Translator.ReplaceLine(g,src,line.Bounds,text);
+                        using(var g=Graphics.FromImage(overlay))Translator.DrawParagraph(g,src,paragraph,text);
                         translated.Add(text);
                     }
                     token.ThrowIfCancellationRequested();
@@ -63,7 +64,7 @@ internal class Editor : UserControl {
                     AddLayer(new Layer{Kind="Перевод",Image=layer,Box=frame});
                     selected=-1;lastTranslation=string.Join(Environment.NewLine,translated);
                     if(problem==null)translationStatus.Hide();
-                    else Status("Переведено строк: "+translated.Count+" из "+lines.Count+". "+problem);
+                    else Status("Переведено абзацев: "+translated.Count+" из "+paragraphs.Count+". "+problem);
                 }
             }
         }catch(Exception ex){if(!token.IsCancellationRequested)Status(Translator.ErrorText(ex));}
