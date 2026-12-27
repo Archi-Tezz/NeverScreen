@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -18,8 +19,14 @@ using Windows.Storage.Streams;
 
 namespace NeverScreen {
 internal static class Translator {
+    internal sealed class Line {public string Text;public Rectangle Bounds;}
     static Translator(){System.Net.ServicePointManager.SecurityProtocol=System.Net.SecurityProtocolType.Tls12;}
     static readonly HttpClient http=new HttpClient{Timeout=TimeSpan.FromSeconds(25)};
+    internal static string ErrorText(Exception error){
+        if(error is OperationCanceledException)return "Сервис перевода не ответил вовремя. Повторите попытку.";
+        if(error is HttpRequestException)return "Не удалось связаться с MyMemory. Проверьте подключение и повторите.";
+        return error.Message;
+    }
     // Используем системные WinMD без установки Windows SDK.
     static async Task<T> AwaitResult<T>(IAsyncOperation<T> operation,CancellationToken cancel){
         using(cancel.Register(operation.Cancel)){
@@ -30,6 +37,9 @@ internal static class Translator {
         }
     }
     public static async Task<string> Recognize(Bitmap image,CancellationToken cancel){
+        return string.Join(" ",(await Lines(image,cancel)).Select(line=>line.Text));
+    }
+    internal static async Task<List<Line>> Lines(Bitmap image,CancellationToken cancel){
         var engine=OcrEngine.AvailableRecognizerLanguages.Where(l=>l.LanguageTag.Split('-')[0]=="en")
             .Select(l=>OcrEngine.TryCreateFromLanguage(l)).FirstOrDefault();
         if(engine==null)throw new InvalidOperationException("Добавьте компонент распознавания текста для английского языка в настройках языков Windows.");
@@ -43,11 +53,41 @@ internal static class Translator {
             stream.Seek(0);
             var decoder=await AwaitResult(BitmapDecoder.CreateAsync(stream),cancel);
             var transform=new BitmapTransform();
-            double scale=Math.Min(1,(double)OcrEngine.MaxImageDimension/Math.Max(image.Width,image.Height));
+            // Увеличиваем мелкие буквы только для OCR. Снимок и координаты правок остаются исходными.
+            double scale=Math.Min(2,(double)OcrEngine.MaxImageDimension/Math.Max(image.Width,image.Height));
             transform.ScaledWidth=(uint)Math.Max(1,image.Width*scale);transform.ScaledHeight=(uint)Math.Max(1,image.Height*scale);
             using(var bitmap=await AwaitResult(decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8,BitmapAlphaMode.Ignore,transform,ExifOrientationMode.IgnoreExifOrientation,ColorManagementMode.DoNotColorManage),cancel)){
                 var result=await AwaitResult(engine.RecognizeAsync(bitmap),cancel);
-                return string.Join(" ",result.Lines.Select(line=>line.Text)).Trim();
+                var lines=new List<Line>();
+                foreach(var line in result.Lines){
+                    Rectangle box=Rectangle.Empty;
+                    foreach(var word in line.Words){
+                        var r=word.BoundingRect;
+                        var rect=Rectangle.FromLTRB((int)Math.Floor(r.X/scale),(int)Math.Floor(r.Y/scale),(int)Math.Ceiling((r.X+r.Width)/scale),(int)Math.Ceiling((r.Y+r.Height)/scale));
+                        box=box.IsEmpty?rect:Rectangle.Union(box,rect);
+                    }
+                    box.Inflate(1,1);box.Intersect(new Rectangle(System.Drawing.Point.Empty,image.Size));
+                    if(box.Width>0 && box.Height>0)lines.Add(new Line{Text=line.Text,Bounds=box});
+                }
+                return lines;
+            }
+        }
+    }
+    internal static void ReplaceLine(Graphics output,Bitmap source,Rectangle box,string translation){
+        // Медиана цветов по границе устойчива к отдельным тёмным и светлым штрихам.
+        var samples=new List<Color>();
+        for(int x=box.Left;x<box.Right;x+=Math.Max(1,box.Width/100)){
+            samples.Add(source.GetPixel(x,box.Top));samples.Add(source.GetPixel(x,box.Bottom-1));
+        }
+        var bg=samples.OrderBy(c=>c.GetBrightness()).ElementAt(samples.Count/2);
+        using(var fill=new SolidBrush(bg))output.FillRectangle(fill,box);
+        using(var path=new GraphicsPath())using(var family=new FontFamily("Segoe UI"))
+        using(var ink=new SolidBrush(bg.GetBrightness()>.53?Color.FromArgb(22,22,22):Color.WhiteSmoke)){
+            path.AddString(translation,family,0,32,System.Drawing.Point.Empty,StringFormat.GenericTypographic);
+            var bounds=path.GetBounds();if(bounds.Width<=0 || bounds.Height<=0)return;
+            float factor=Math.Min(box.Width/bounds.Width,box.Height/bounds.Height);
+            using(var m=new Matrix(factor,0,0,factor,box.Left-bounds.Left*factor,box.Top+(box.Height-bounds.Height*factor)/2-bounds.Top*factor)){
+                path.Transform(m);output.SmoothingMode=SmoothingMode.AntiAlias;output.FillPath(ink,path);
             }
         }
     }
@@ -66,6 +106,7 @@ internal static class Translator {
         foreach(var part in Parts(text)){
             string url="https://api.mymemory.translated.net/get?langpair=en%7Cru&q="+Uri.EscapeDataString(part);
             using(var response=await http.GetAsync(url,cancel)){
+                if((int)response.StatusCode==429)throw new InvalidOperationException("MyMemory исчерпал лимит запросов. Повторите позже.");
                 response.EnsureSuccessStatusCode();
                 var data=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(await response.Content.ReadAsStringAsync());
                 if(Convert.ToString(data["responseStatus"])!="200")throw new InvalidOperationException("Сервис перевода временно недоступен или исчерпан лимит запросов.");

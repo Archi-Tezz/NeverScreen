@@ -9,7 +9,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly:System.Reflection.AssemblyTitle("NeverScreen")]
-[assembly:System.Reflection.AssemblyVersion("1.1.0.0")]
+[assembly:System.Reflection.AssemblyVersion("1.2.1.0")]
 [assembly:System.Reflection.AssemblyProduct("NeverScreen")]
 [assembly:System.Reflection.AssemblyCompany("Archi x NeverMoreTeam")]
 [assembly:System.Reflection.AssemblyCopyright("Archi x NeverMoreTeam")]
@@ -139,6 +139,7 @@ internal class Overlay : Form {
     }
     void BeginSelection(){
         if(editor==null || replacing)return;
+        editor.CancelTranslation();
         HideTranslation();
         oldToolsVisible=editor.Tools.Visible;replacing=true;editor.Hide();grip.Hide();editor.Tools.Hide();Cursor=Cursors.Cross;Focus();Invalidate();
     }

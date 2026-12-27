@@ -19,6 +19,56 @@ internal class Editor : UserControl {
     public Rectangle Frame {get{return scene.Frame;}}
     public event Action FrameChanged,Reselect;
     public event Action TranslateSelection;
+    System.Threading.CancellationTokenSource inlineJob;
+    string lastTranslation;
+    readonly Label translationStatus=new Label{AutoSize=true,MaximumSize=new Size(410,0),BackColor=Theme.Panel,ForeColor=Color.Wheat,Padding=new Padding(8,4,8,4),Visible=false};
+    void Status(string text){
+        if(IsDisposed || Parent==null)return;
+        if(translationStatus.Parent==null)Parent.Controls.Add(translationStatus);
+        translationStatus.Text=text;
+        var area=Parent.RectangleToClient(Screen.FromControl(Tools).Bounds);
+        var size=translationStatus.GetPreferredSize(new Size(410,0));
+        int y=Tools.Bottom+3;
+        if(y+size.Height>area.Bottom)y=Tools.Top-size.Height-3;
+        translationStatus.Location=new Point(Math.Max(area.Left,Math.Min(Tools.Right-size.Width,area.Right-size.Width)),Math.Max(area.Top,y));
+        translationStatus.Show();translationStatus.BringToFront();
+    }
+    public void CancelTranslation(){translationStatus.Hide();if(inlineJob!=null)inlineJob.Cancel();}
+    async void TranslateInPlace(){
+        if(inlineJob!=null){Notify("Перевод выполняется…");return;}
+        var job=new System.Threading.CancellationTokenSource();inlineJob=job;
+        var token=job.Token;var original=scene;var frame=Frame;
+        try{
+            Status("Распознавание английского текста…");
+            using(var src=scene.Render(frame)){
+                var lines=await System.Threading.Tasks.Task.Run(()=>Translator.Lines(src,token),token);
+                var translated=new List<string>();
+                string problem=null;int index=0;
+                lines=lines.Where(l=>System.Text.RegularExpressions.Regex.IsMatch(l.Text,"[A-Za-z]")).ToList();
+                using(var overlay=new Bitmap(src.Width,src.Height)){
+                    foreach(var line in lines){
+                        token.ThrowIfCancellationRequested();
+                        Status("Перевод строки "+(++index)+" из "+lines.Count+"…");
+                        string text;
+                        try{text=await Translator.Translate(line.Text,token);}
+                        catch(Exception ex){token.ThrowIfCancellationRequested();problem=Translator.ErrorText(ex);break;}
+                        token.ThrowIfCancellationRequested();
+                        using(var g=Graphics.FromImage(overlay))Translator.ReplaceLine(g,src,line.Bounds,text);
+                        translated.Add(text);
+                    }
+                    token.ThrowIfCancellationRequested();
+                    if(!ReferenceEquals(scene,original)||dragging){Status("Выделение изменилось. Нажмите EN ещё раз.");return;}
+                    if(translated.Count==0){Status(problem??"Английский текст не найден. Выделите текст с небольшим полем и нажмите EN.");return;}
+                    var layer=(Bitmap)overlay.Clone();owned.Add(layer);
+                    AddLayer(new Layer{Kind="Перевод",Image=layer,Box=frame});
+                    selected=-1;lastTranslation=string.Join(Environment.NewLine,translated);
+                    if(problem==null)translationStatus.Hide();
+                    else Status("Переведено строк: "+translated.Count+" из "+lines.Count+". "+problem);
+                }
+            }
+        }catch(Exception ex){if(!token.IsCancellationRequested)Status(Translator.ErrorText(ex));}
+        finally{inlineJob=null;job.Dispose();}
+    }
     public Bitmap TranslationImage(){return scene.Render(Frame);}
     readonly ToolTip hints=new ToolTip();
     readonly ContextMenuStrip more=new ContextMenuStrip();
@@ -57,7 +107,7 @@ internal class Editor : UserControl {
         extra=Add(bar,"\uE712","Дополнительные инструменты",delegate{ShowTools(extra);});
         Add(bar,"\uE7A7","Отменить · Ctrl+Z",delegate{History(undo,redo);});
         Add(bar,"\uE74E","Сохранить PNG · Ctrl+S",Save);
-        Add(bar,"EN","Перевести EN → RU · распознанный текст будет отправлен в MyMemory",delegate{if(TranslateSelection!=null)TranslateSelection();});
+        Add(bar,"EN","Заменить английский текст русским · перевод через MyMemory",TranslateInPlace);
         Add(bar,"\uE8C8","Скопировать снимок и закрыть · Ctrl+C",CopyClose,true);
         canvas.Dock=DockStyle.Fill;Controls.Add(canvas);
         canvas.Paint+=PaintCanvas; canvas.MouseDown+=Down; canvas.MouseMove+=MoveMouse; canvas.MouseUp+=Up;
@@ -69,7 +119,7 @@ internal class Editor : UserControl {
         SetMode(mode);
     }
     protected override void Dispose(bool disposing) {
-        if(disposing){hints.Dispose();more.Dispose();Tools.Dispose();foreach(var b in owned)b.Dispose();}
+        if(disposing){CancelTranslation();translationStatus.Dispose();hints.Dispose();more.Dispose();Tools.Dispose();foreach(var b in owned)b.Dispose();}
         base.Dispose(disposing);
     }
     void Notify(string message){if(Tools.Visible)hints.Show(message,Tools,new Point(2,Tools.Height+2),1800);}
@@ -113,6 +163,8 @@ internal class Editor : UserControl {
     void ShowTools(Control anchor){
         foreach(var old in more.Items.Cast<ToolStripItem>().ToArray())old.Dispose();
         more.Font=Theme.Font;more.BackColor=Theme.Panel;more.ForeColor=Color.White;more.Renderer=new MenuStyle();
+        if(lastTranslation!=null)Entry(more.Items,"Скопировать текст перевода",delegate{Clipboard.SetText(lastTranslation);});
+        Entry(more.Items,"Перевести в карточке",delegate{if(TranslateSelection!=null)TranslateSelection();});
         foreach(string name in new[]{"Область","Линия","Прямоугольник","Размытие"}){string n=name;Entry(more.Items,n,delegate{SetMode(n);});}
         Entry(more.Items,"Цвет штриха…",delegate{using(var d=new ColorDialog{Color=ink})if(d.ShowDialog(this)==DialogResult.OK)ink=d.Color;});
         var width=new ToolStripMenuItem("Толщина штриха");more.Items.Add(width);

@@ -98,6 +98,10 @@ internal class Layer {
     public bool Hit(PointF p) {
         using(var m=Transform()) {
             m.Invert(); var pts=new[]{p}; m.TransformPoints(pts);
+              if(Kind=="Перевод"){
+                  int x=(int)Math.Floor(pts[0].X),y=(int)Math.Floor(pts[0].Y);
+                  return x>=0 && y>=0 && x<Image.Width && y<Image.Height && Image.GetPixel(x,y).A!=0;
+              }
             var r=new RectangleF(0,0,Box.Width,Box.Height); r.Inflate(4/Scale,4/Scale); return r.Contains(pts[0]);
         }
     }
