@@ -29,7 +29,7 @@ internal sealed class FrameGrip : Control {
         e.Graphics.DrawRectangle(Pens.Wheat,x,y,w,h);
         foreach(int px in new[]{x,x+w/2,x+w})foreach(int py in new[]{y,y+h/2,y+h}){
             if(px==x+w/2 && py==y+h/2)continue;
-            e.Graphics.FillRectangle(Brushes.Wheat,px-2,py-2,5,5);e.Graphics.DrawRectangle(Pens.DimGray,px-2,py-2,5,5);
+            e.Graphics.FillRectangle(Brushes.Wheat,px-3,py-3,7,7);e.Graphics.DrawRectangle(Pens.DimGray,px-3,py-3,7,7);
         }
     }
     int Hit(Point p){

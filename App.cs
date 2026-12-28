@@ -9,7 +9,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly:System.Reflection.AssemblyTitle("NeverScreen")]
-[assembly:System.Reflection.AssemblyVersion("1.2.2.0")]
+[assembly:System.Reflection.AssemblyVersion("1.3.1.0")]
 [assembly:System.Reflection.AssemblyProduct("NeverScreen")]
 [assembly:System.Reflection.AssemblyCompany("Archi x NeverMoreTeam")]
 [assembly:System.Reflection.AssemblyCopyright("Archi x NeverMoreTeam")]
@@ -91,6 +91,15 @@ internal class Overlay : Form {
         if(editor!=null && !replacing){
             var border=editor.Bounds;border.Inflate(1,1);
             using(var pen=new Pen(Color.FromArgb(224,195,156)))g.DrawRectangle(pen,border.X,border.Y,border.Width-1,border.Height-1);
+            if(grip.Dragging){
+                string size=editor.Width+" × "+editor.Height+" px";
+                var s=TextRenderer.MeasureText(size,Theme.Font);
+                var tag=new Rectangle(Math.Max(monitor.Left,Math.Min(border.Left,monitor.Right-s.Width-12)),
+                    border.Top-s.Height-10,s.Width+10,s.Height+6);
+                if(tag.Top<monitor.Top)tag.Y=border.Bottom+5;
+                using(var brush=new SolidBrush(Theme.Panel))g.FillRectangle(brush,tag);
+                TextRenderer.DrawText(g,size,Theme.Font,tag,Color.Wheat);
+            }
             return;
         }
         var r=Editor.Span(anchor,tip);
