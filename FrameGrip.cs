@@ -22,8 +22,7 @@ internal sealed class FrameGrip : Control {
         // Только тонкая линия и ручки видимы; пустые участки прозрачны для отрисовки.
         var old=Region;Region=ring;if(old!=null)old.Dispose();Invalidate();
     }
-    protected override CreateParams CreateParams {get{var cp=base.CreateParams;cp.ExStyle|=0x20;return cp;}}
-    protected override void OnPaintBackground(PaintEventArgs e){}
+    protected override void OnPaintBackground(PaintEventArgs e){using(var brush=new SolidBrush(Theme.Panel))e.Graphics.FillRectangle(brush,ClientRectangle);}
     protected override void OnPaint(PaintEventArgs e){
         int x=Pad-1,y=Pad-1,w=Width-2*Pad+1,h=Height-2*Pad+1;
         e.Graphics.DrawRectangle(Pens.Wheat,x,y,w,h);

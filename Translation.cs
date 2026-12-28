@@ -40,6 +40,32 @@ internal static class Translator {
         return string.Join(" ",(await Lines(image,cancel)).Select(line=>line.Text));
     }
     internal static async Task<List<Line>> Lines(Bitmap image,CancellationToken cancel){
+        var direct=await LinesCore(image,cancel);
+        if(direct.Sum(l=>l.Text.Count(char.IsLetter))>=12)return direct;
+        // Если стандартное OCR не справилось, пробуем умеренный наклон в обе стороны.
+        foreach(float angle in new[]{-12f,12f,-22f,22f}){
+            cancel.ThrowIfCancellationRequested();
+            using(var rotated=new Bitmap(image.Width,image.Height))
+            using(var g=Graphics.FromImage(rotated)){
+                g.Clear(Color.White);g.TranslateTransform(image.Width/2f,image.Height/2f);g.RotateTransform(angle);
+                g.TranslateTransform(-image.Width/2f,-image.Height/2f);g.DrawImageUnscaled(image,0,0);
+                var candidate=await LinesCore(rotated,cancel);
+                if(candidate.Sum(l=>l.Text.Count(char.IsLetter))<=direct.Sum(l=>l.Text.Count(char.IsLetter)))continue;
+                using(var m=new Matrix()){
+                    m.Translate(image.Width/2f,image.Height/2f);m.Rotate(-angle);m.Translate(-image.Width/2f,-image.Height/2f);
+                    foreach(var line in candidate){
+                        var r=line.Bounds;var pts=new[]{new PointF(r.Left,r.Top),new PointF(r.Right,r.Top),new PointF(r.Right,r.Bottom),new PointF(r.Left,r.Bottom)};
+                        m.TransformPoints(pts);
+                        line.Bounds=Rectangle.Intersect(new Rectangle(System.Drawing.Point.Empty,image.Size),Rectangle.FromLTRB((int)Math.Floor(pts.Min(p=>p.X)),(int)Math.Floor(pts.Min(p=>p.Y)),(int)Math.Ceiling(pts.Max(p=>p.X)),(int)Math.Ceiling(pts.Max(p=>p.Y))));
+                    }
+                }
+                direct=candidate.Where(l=>l.Bounds.Width>0&&l.Bounds.Height>0).ToList();
+                if(direct.Sum(l=>l.Text.Count(char.IsLetter))>=12)break;
+            }
+        }
+        return direct;
+    }
+    static async Task<List<Line>> LinesCore(Bitmap image,CancellationToken cancel){
         var engine=OcrEngine.AvailableRecognizerLanguages.Where(l=>l.LanguageTag.Split('-')[0]=="en")
             .Select(l=>OcrEngine.TryCreateFromLanguage(l)).FirstOrDefault();
         if(engine==null)throw new InvalidOperationException("Добавьте компонент распознавания текста для английского языка в настройках языков Windows.");
