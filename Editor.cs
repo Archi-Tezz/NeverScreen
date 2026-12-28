@@ -43,19 +43,25 @@ internal class Editor : UserControl {
             using(var src=scene.Render(frame)){
                 var lines=await System.Threading.Tasks.Task.Run(()=>Translator.Lines(src,token),token);
                 var translated=new List<string>();
-                string problem=null;int index=0;
+                string problem=null;
                 lines=lines.Where(l=>System.Text.RegularExpressions.Regex.IsMatch(l.Text,"[A-Za-z]")).ToList();
                 var paragraphs=Translator.Paragraphs(lines);
                 using(var overlay=new Bitmap(src.Width,src.Height)){
-                    foreach(var paragraph in paragraphs){
+                    for(int offset=0;offset<paragraphs.Count;offset+=3){
+                        var batch=paragraphs.Skip(offset).Take(3).ToArray();
+                        Status("Перевод блоков "+(offset+1)+"–"+(offset+batch.Length)+" из "+paragraphs.Count+"…");
+                        var jobs=batch.Select(async paragraph=>{
+                            try{return Tuple.Create(await Translator.Translate(string.Join(" ",paragraph.Select(l=>l.Text)),token),(Exception)null);}
+                            catch(Exception ex){return Tuple.Create((string)null,ex);}
+                        }).ToArray();
+                        var results=await System.Threading.Tasks.Task.WhenAll(jobs);
+                        for(int i=0;i<batch.Length;i++){
                         token.ThrowIfCancellationRequested();
-                        Status("Перевод абзаца "+(++index)+" из "+paragraphs.Count+"…");
-                        string text;
-                        try{text=await Translator.Translate(string.Join(" ",paragraph.Select(l=>l.Text)),token);}
-                        catch(Exception ex){token.ThrowIfCancellationRequested();problem=Translator.ErrorText(ex);break;}
-                        token.ThrowIfCancellationRequested();
-                        using(var g=Graphics.FromImage(overlay))Translator.DrawParagraph(g,src,paragraph,text);
+                        if(results[i].Item2!=null){problem=Translator.ErrorText(results[i].Item2);continue;}
+                        string text=results[i].Item1;
+                        using(var g=Graphics.FromImage(overlay))Translator.DrawParagraph(g,src,batch[i],text);
                         translated.Add(text);
+                        }
                     }
                     token.ThrowIfCancellationRequested();
                     if(!ReferenceEquals(scene,original)||dragging){Status("Выделение изменилось. Нажмите EN ещё раз.");return;}

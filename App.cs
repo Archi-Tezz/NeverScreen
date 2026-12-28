@@ -9,7 +9,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly:System.Reflection.AssemblyTitle("NeverScreen")]
-[assembly:System.Reflection.AssemblyVersion("1.3.1.0")]
+[assembly:System.Reflection.AssemblyVersion("1.4.0.0")]
 [assembly:System.Reflection.AssemblyProduct("NeverScreen")]
 [assembly:System.Reflection.AssemblyCompany("Archi x NeverMoreTeam")]
 [assembly:System.Reflection.AssemblyCopyright("Archi x NeverMoreTeam")]

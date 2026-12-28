@@ -61,17 +61,26 @@ internal static class Translator {
                 var lines=new List<Line>();
                 foreach(var line in result.Lines){
                     Rectangle box=Rectangle.Empty;
+                    var segment=new StringBuilder();Rectangle previous=Rectangle.Empty;
                     foreach(var word in line.Words){
                         var r=word.BoundingRect;
                         var rect=Rectangle.FromLTRB((int)Math.Floor(r.X/scale),(int)Math.Floor(r.Y/scale),(int)Math.Ceiling((r.X+r.Width)/scale),(int)Math.Ceiling((r.Y+r.Height)/scale));
-                        box=box.IsEmpty?rect:Rectangle.Union(box,rect);
+                        if(!previous.IsEmpty && rect.Left-previous.Right>Math.Max(24,Math.Max(rect.Height,previous.Height)*3)){
+                            AddLine(lines,segment.ToString(),box,image.Size);box=Rectangle.Empty;segment.Clear();
+                        }
+                        if(segment.Length>0)segment.Append(' ');segment.Append(word.Text);
+                        box=box.IsEmpty?rect:Rectangle.Union(box,rect);previous=rect;
                     }
-                    box.Inflate(1,1);box.Intersect(new Rectangle(System.Drawing.Point.Empty,image.Size));
-                    if(box.Width>0 && box.Height>0)lines.Add(new Line{Text=line.Text,Bounds=box});
+                    AddLine(lines,segment.ToString(),box,image.Size);
                 }
                 return lines;
             }
         }
+    }
+    static void AddLine(List<Line> lines,string text,Rectangle box,System.Drawing.Size size){
+        if(box.IsEmpty)return;
+        box.Inflate(1,1);box.Intersect(new Rectangle(System.Drawing.Point.Empty,size));
+        if(box.Width>0 && box.Height>0)lines.Add(new Line{Text=text,Bounds=box});
     }
     internal static void ReplaceLine(Graphics output,Bitmap source,Rectangle box,string translation){
         // Медиана цветов по границе устойчива к отдельным тёмным и светлым штрихам.
@@ -93,16 +102,19 @@ internal static class Translator {
         }
     }
     internal static List<List<Line>> Paragraphs(IEnumerable<Line> lines){
-        var groups=new List<List<Line>>();List<Line> group=null;Line previous=null;
+        var groups=new List<List<Line>>();
         foreach(var line in lines){
             var r=line.Bounds;int h=r.Height;
-            bool continues=previous!=null && r.Top>=previous.Bounds.Top+h/2 &&
+            var group=groups.LastOrDefault(candidate=>{
+                var previous=candidate[candidate.Count-1];
+                return r.Top>=previous.Bounds.Top+h/2 &&
                 r.Top-previous.Bounds.Bottom<=Math.Max(5,h) &&
                 Math.Abs(previous.Bounds.Height-h)<=Math.Max(3,h/3) &&
-                Math.Abs(r.Left-group[0].Bounds.Left)<=Math.Max(8,h*2) &&
+                Math.Abs(r.Left-candidate[0].Bounds.Left)<=Math.Max(8,h*2) &&
                 previous.Text.Contains(" ") && line.Text.Contains(" ");
-            if(!continues){group=new List<Line>();groups.Add(group);}
-            group.Add(line);previous=line;
+            });
+            if(group==null){group=new List<Line>();groups.Add(group);}
+            group.Add(line);
         }
         return groups;
     }
@@ -135,7 +147,9 @@ internal static class Translator {
         }
         if(text.Length>0)yield return text;
     }
+    static readonly Dictionary<string,string> cache=new Dictionary<string,string>();
     public static async Task<string> Translate(string text,CancellationToken cancel){
+        lock(cache){string found;if(cache.TryGetValue(text,out found))return found;}
         var parts=new List<string>();
         foreach(var part in Parts(text)){
             string url="https://api.mymemory.translated.net/get?langpair=en%7Cru&q="+Uri.EscapeDataString(part);
@@ -150,7 +164,9 @@ internal static class Translator {
                 parts.Add(translation);
             }
         }
-        return string.Join(" ",parts);
+        var value=string.Join(" ",parts);
+        lock(cache){if(cache.Count>=256)cache.Clear();cache[text]=value;}
+        return value;
     }
 }
 internal sealed class TranslationCard : Panel {
