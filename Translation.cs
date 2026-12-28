@@ -47,7 +47,8 @@ internal static class Translator {
             cancel.ThrowIfCancellationRequested();
             using(var rotated=new Bitmap(image.Width,image.Height))
             using(var g=Graphics.FromImage(rotated)){
-                g.Clear(Color.White);g.TranslateTransform(image.Width/2f,image.Height/2f);g.RotateTransform(angle);
+                var corners=new[]{image.GetPixel(0,0),image.GetPixel(image.Width-1,0),image.GetPixel(0,image.Height-1),image.GetPixel(image.Width-1,image.Height-1)};
+                g.Clear(corners.OrderBy(c=>c.GetBrightness()).ElementAt(1));g.TranslateTransform(image.Width/2f,image.Height/2f);g.RotateTransform(angle);
                 g.TranslateTransform(-image.Width/2f,-image.Height/2f);g.DrawImageUnscaled(image,0,0);
                 var candidate=await LinesCore(rotated,cancel);
                 if(candidate.Sum(l=>l.Text.Count(char.IsLetter))<=direct.Sum(l=>l.Text.Count(char.IsLetter)))continue;
