@@ -47,12 +47,15 @@ internal class Editor : UserControl {
                 lines=lines.Where(l=>System.Text.RegularExpressions.Regex.IsMatch(l.Text,"[A-Za-z]")).ToList();
                 var paragraphs=Translator.Paragraphs(lines);
                 using(var overlay=new Bitmap(src.Width,src.Height)){
+                    var requests=new Dictionary<string,System.Threading.Tasks.Task<Tuple<string,Exception>>>();
                     for(int offset=0;offset<paragraphs.Count;offset+=3){
                         var batch=paragraphs.Skip(offset).Take(3).ToArray();
                         Status("Перевод блоков "+(offset+1)+"–"+(offset+batch.Length)+" из "+paragraphs.Count+"…");
-                        var jobs=batch.Select(async paragraph=>{
-                            try{return Tuple.Create(await Translator.Translate(string.Join(" ",paragraph.Select(l=>l.Text)),token),(Exception)null);}
-                            catch(Exception ex){return Tuple.Create((string)null,ex);}
+                        var jobs=batch.Select(paragraph=>{
+                            var source=string.Join(" ",paragraph.Select(l=>l.Text));
+                            System.Threading.Tasks.Task<Tuple<string,Exception>> request;
+                            if(!requests.TryGetValue(source,out request)){request=TranslateBlock(source,token);requests[source]=request;}
+                            return request;
                         }).ToArray();
                         var results=await System.Threading.Tasks.Task.WhenAll(jobs);
                         for(int i=0;i<batch.Length;i++){
@@ -75,6 +78,10 @@ internal class Editor : UserControl {
             }
         }catch(Exception ex){if(!token.IsCancellationRequested)Status(Translator.ErrorText(ex));}
         finally{inlineJob=null;job.Dispose();}
+    }
+    static async System.Threading.Tasks.Task<Tuple<string,Exception>> TranslateBlock(string source,System.Threading.CancellationToken token){
+        try{return Tuple.Create(await Translator.Translate(source,token),(Exception)null);}
+        catch(Exception ex){return Tuple.Create((string)null,ex);}
     }
     public Bitmap TranslationImage(){return scene.Render(Frame);}
     readonly ToolTip hints=new ToolTip();

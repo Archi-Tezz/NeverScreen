@@ -40,7 +40,15 @@ internal static class Translator {
         return string.Join(" ",(await Lines(image,cancel)).Select(line=>line.Text));
     }
     internal static async Task<List<Line>> Lines(Bitmap image,CancellationToken cancel){
-        var direct=await LinesCore(image,cancel);
+        var direct=await LinesCore(image,cancel,"en");
+        // Русский OCR помогает исключить кириллицу, ошибочно принятую английским OCR за латиницу.
+        if(OcrEngine.AvailableRecognizerLanguages.Any(l=>l.LanguageTag.Split('-')[0]=="ru")){
+            var russian=await LinesCore(image,cancel,"ru");
+            direct=direct.Where(line=>!russian.Any(r=>
+                r.Text.Count(c=>c>='А'&&c<='я')>=3 && r.Text.Count(c=>c>='А'&&c<='я')>r.Text.Count(c=>(c>='A'&&c<='Z')||(c>='a'&&c<='z')) &&
+                Rectangle.Intersect(line.Bounds,r.Bounds).Width>=line.Bounds.Width*.45 &&
+                Rectangle.Intersect(line.Bounds,r.Bounds).Height>=line.Bounds.Height*.45)).ToList();
+        }
         if(direct.Sum(l=>l.Text.Count(char.IsLetter))>=12)return direct;
         // Если стандартное OCR не справилось, пробуем умеренный наклон в обе стороны.
         foreach(float angle in new[]{-12f,12f,-22f,22f}){
@@ -50,7 +58,7 @@ internal static class Translator {
                 var corners=new[]{image.GetPixel(0,0),image.GetPixel(image.Width-1,0),image.GetPixel(0,image.Height-1),image.GetPixel(image.Width-1,image.Height-1)};
                 g.Clear(corners.OrderBy(c=>c.GetBrightness()).ElementAt(1));g.TranslateTransform(image.Width/2f,image.Height/2f);g.RotateTransform(angle);
                 g.TranslateTransform(-image.Width/2f,-image.Height/2f);g.DrawImageUnscaled(image,0,0);
-                var candidate=await LinesCore(rotated,cancel);
+                var candidate=await LinesCore(rotated,cancel,"en");
                 if(candidate.Sum(l=>l.Text.Count(char.IsLetter))<=direct.Sum(l=>l.Text.Count(char.IsLetter)))continue;
                 using(var m=new Matrix()){
                     m.Translate(image.Width/2f,image.Height/2f);m.Rotate(-angle);m.Translate(-image.Width/2f,-image.Height/2f);
@@ -66,8 +74,8 @@ internal static class Translator {
         }
         return direct;
     }
-    static async Task<List<Line>> LinesCore(Bitmap image,CancellationToken cancel){
-        var engine=OcrEngine.AvailableRecognizerLanguages.Where(l=>l.LanguageTag.Split('-')[0]=="en")
+    static async Task<List<Line>> LinesCore(Bitmap image,CancellationToken cancel,string language){
+        var engine=OcrEngine.AvailableRecognizerLanguages.Where(l=>l.LanguageTag.Split('-')[0]==language)
             .Select(l=>OcrEngine.TryCreateFromLanguage(l)).FirstOrDefault();
         if(engine==null)throw new InvalidOperationException("Добавьте компонент распознавания текста для английского языка в настройках языков Windows.");
         using(var stream=new InMemoryRandomAccessStream()){

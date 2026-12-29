@@ -9,7 +9,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly:System.Reflection.AssemblyTitle("NeverScreen")]
-[assembly:System.Reflection.AssemblyVersion("1.4.2.0")]
+[assembly:System.Reflection.AssemblyVersion("1.4.5.0")]
 [assembly:System.Reflection.AssemblyProduct("NeverScreen")]
 [assembly:System.Reflection.AssemblyCompany("Archi x NeverMoreTeam")]
 [assembly:System.Reflection.AssemblyCopyright("Archi x NeverMoreTeam")]
@@ -64,7 +64,8 @@ internal static class Settings {
 }
 internal class Overlay : Form {
     readonly Bitmap desktop;
-    Point anchor,tip; bool active;
+    readonly Bitmap dimmed;
+    Point anchor,tip; bool active,pendingSelection;
     Editor editor;
     bool replacing,oldToolsVisible;
     FrameGrip grip;
@@ -81,13 +82,23 @@ internal class Overlay : Form {
     }
     Rectangle monitor;
     public Overlay(Rectangle bounds,Bitmap b) {
-        desktop=b; FormBorderStyle=FormBorderStyle.None; AutoScaleMode=AutoScaleMode.None; StartPosition=FormStartPosition.Manual;
+        desktop=b;
+        // Затемнение вычисляется один раз за захват, а не при каждом движении рамки.
+        dimmed=new Bitmap(b.Width,b.Height,System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+        using(var g=Graphics.FromImage(dimmed)){
+            g.DrawImageUnscaled(b,0,0);
+            using(var brush=new SolidBrush(Color.FromArgb(133,10,15,23)))g.FillRectangle(brush,0,0,b.Width,b.Height);
+        }
+        FormBorderStyle=FormBorderStyle.None; AutoScaleMode=AutoScaleMode.None; StartPosition=FormStartPosition.Manual;
         Bounds=bounds; TopMost=true; ShowInTaskbar=false; DoubleBuffered=true; Cursor=Cursors.Cross; KeyPreview=true;
     }
+    // Буферизуем дочерние окна вместе с оверлеем.
+    protected override CreateParams CreateParams {get{var cp=base.CreateParams;cp.ExStyle|=0x02000000;return cp;}}
+    protected override void OnPaintBackground(PaintEventArgs e){}
+    protected override void Dispose(bool disposing){if(disposing)dimmed.Dispose();base.Dispose(disposing);}
     protected override void OnShown(EventArgs e){base.OnShown(e);Native.SetForegroundWindow(Handle);Activate();Focus();}
     protected override void OnPaint(PaintEventArgs e) {
-        var g=e.Graphics; g.DrawImageUnscaled(desktop,0,0);
-        using(var dim=new SolidBrush(Color.FromArgb(133,10,15,23)))g.FillRectangle(dim,ClientRectangle);
+        var g=e.Graphics; g.DrawImageUnscaled(dimmed,0,0);
         if(editor!=null && !replacing){
             var border=editor.Bounds;border.Inflate(1,1);
             using(var pen=new Pen(Color.FromArgb(224,195,156)))g.DrawRectangle(pen,border.X,border.Y,border.Width-1,border.Height-1);
@@ -114,10 +125,17 @@ internal class Overlay : Form {
             using(var brush=new SolidBrush(Theme.Panel))g.FillRectangle(brush,tag);TextRenderer.DrawText(g,"Выделите область   ·   Esc — отмена",Theme.Font,tag,Color.White);
         }
     }
-    protected override void OnMouseDown(MouseEventArgs e){if(e.Button==MouseButtons.Right){Close();return;} if(e.Button==MouseButtons.Left){BeginSelection();anchor=tip=e.Location;active=true;Capture=true;Invalidate();}}
-    protected override void OnMouseMove(MouseEventArgs e){if(active){tip=e.Location;Invalidate();}}
+    protected override void OnMouseDown(MouseEventArgs e){if(e.Button==MouseButtons.Right){Close();return;} if(e.Button==MouseButtons.Left){anchor=tip=e.Location;pendingSelection=editor!=null&&!replacing;active=!pendingSelection;Capture=true;Invalidate();}}
+    protected override void OnMouseMove(MouseEventArgs e){
+        if(pendingSelection && (Math.Abs(e.X-anchor.X)>=SystemInformation.DragSize.Width/2 || Math.Abs(e.Y-anchor.Y)>=SystemInformation.DragSize.Height/2)){
+            pendingSelection=false;BeginSelection();active=true;
+        }
+        if(active){tip=e.Location;Invalidate();}
+    }
     protected override void OnMouseUp(MouseEventArgs e){
-        if(!active||e.Button!=MouseButtons.Left)return;active=false;Capture=false;
+        if(e.Button!=MouseButtons.Left)return;
+        if(pendingSelection){pendingSelection=false;Capture=false;return;}
+        if(!active)return;active=false;Capture=false;
         var r=Rectangle.Intersect(ClientRectangle,Editor.Span(anchor,e.Location));
         if(r.Width<1 || r.Height<1){Invalidate();return;}
         if(editor!=null){grip.Dispose();editor.Dispose();}replacing=false;

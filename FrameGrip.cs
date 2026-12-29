@@ -12,8 +12,14 @@ internal sealed class FrameGrip : Control {
     Rectangle original;
     Point start;
     int edges;
+    readonly Timer updateTimer=new Timer{Interval=16};
+    Rectangle pendingFrame;
     public bool Dragging {get{return edges!=0;}}
-    public FrameGrip(Editor editor,Rectangle limit){this.editor=editor;this.limit=limit;TabStop=false;}
+    public FrameGrip(Editor editor,Rectangle limit){
+        this.editor=editor;this.limit=limit;TabStop=false;
+        updateTimer.Tick+=delegate{updateTimer.Stop();editor.PreviewFrame(pendingFrame);};
+    }
+    protected override void Dispose(bool disposing){if(disposing)updateTimer.Dispose();base.Dispose(disposing);}
     public void Align(){
         var r=editor.Frame;r.Inflate(Pad,Pad);Bounds=r;
         var ring=new Region(ClientRectangle);
@@ -44,7 +50,7 @@ internal sealed class FrameGrip : Control {
     protected override void OnMouseDown(MouseEventArgs e){
         if(e.Button!=MouseButtons.Left)return;
         edges=Hit(e.Location);if(edges==0)return;
-        original=editor.Frame;start=PointToScreen(e.Location);Cursor=Shape(edges);editor.BeginResizeFrame();Capture=true;
+        original=editor.Frame;pendingFrame=original;start=PointToScreen(e.Location);Cursor=Shape(edges);editor.BeginResizeFrame();Capture=true;
     }
     protected override void OnMouseMove(MouseEventArgs e){
         if(!Dragging){Cursor=Shape(Hit(e.Location));return;}
@@ -54,10 +60,15 @@ internal sealed class FrameGrip : Control {
         if((edges&RightEdge)!=0)r=Math.Min(limit.Right,Math.Max(l+1,r+dx));
         if((edges&TopEdge)!=0)t=Math.Max(limit.Top,Math.Min(b-1,t+dy));
         if((edges&BottomEdge)!=0)b=Math.Min(limit.Bottom,Math.Max(t+1,b+dy));
-        editor.PreviewFrame(Rectangle.FromLTRB(l,t,r,b));
+        pendingFrame=Rectangle.FromLTRB(l,t,r,b);
+        if(!updateTimer.Enabled)updateTimer.Start();
     }
     protected override void OnMouseUp(MouseEventArgs e){if(Dragging&&e.Button==MouseButtons.Left){OnMouseMove(e);Finish(true);}}
     protected override void OnMouseCaptureChanged(EventArgs e){base.OnMouseCaptureChanged(e);if(Dragging&&!Capture)Finish(false);}
-    public void Finish(bool commit){edges=0;Capture=false;editor.EndResizeFrame(commit);}
+    public void Finish(bool commit){
+        updateTimer.Stop();
+        if(commit)editor.PreviewFrame(pendingFrame);
+        edges=0;Capture=false;editor.EndResizeFrame(commit);
+    }
 }
 }
