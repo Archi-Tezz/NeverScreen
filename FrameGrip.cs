@@ -21,7 +21,9 @@ internal sealed class FrameGrip : Control {
     }
     protected override void Dispose(bool disposing){if(disposing)updateTimer.Dispose();base.Dispose(disposing);}
     public void Align(){
-        var r=editor.Frame;r.Inflate(Pad,Pad);Bounds=r;
+        var r=editor.Frame;r.Inflate(Pad,Pad);
+        bool sizeChanged=Size!=r.Size;Bounds=r;
+        if(!sizeChanged)return;
         var ring=new Region(ClientRectangle);
         var hole=Rectangle.Inflate(ClientRectangle,-2*Pad,-2*Pad);
         if(hole.Width>0 && hole.Height>0)ring.Exclude(hole);

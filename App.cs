@@ -9,7 +9,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly:System.Reflection.AssemblyTitle("NeverScreen")]
-[assembly:System.Reflection.AssemblyVersion("1.4.5.0")]
+[assembly:System.Reflection.AssemblyVersion("1.4.7.0")]
 [assembly:System.Reflection.AssemblyProduct("NeverScreen")]
 [assembly:System.Reflection.AssemblyCompany("Archi x NeverMoreTeam")]
 [assembly:System.Reflection.AssemblyCopyright("Archi x NeverMoreTeam")]
@@ -147,6 +147,8 @@ internal class Overlay : Form {
     }
     void PositionEditor(){
         HideTranslation();
+        var previous=editor.Bounds;
+        var oldBar=editor.Tools.Bounds;
         var r=editor.Frame;editor.Bounds=r;grip.Align();
         var bar=editor.Tools;var size=bar.GetPreferredSize(Size.Empty);
         // Предпочитаем место снаружи рамки на мониторе, где пользователь отпустил мышь.
@@ -162,7 +164,8 @@ internal class Overlay : Form {
             }
         }
         bar.Location=new Point(x,Math.Max(monitor.Top,Math.Min(y,monitor.Bottom-size.Height)));
-        Invalidate();
+        var changed=Rectangle.Union(Rectangle.Union(previous,r),Rectangle.Union(oldBar,bar.Bounds));
+        changed.Inflate(18,45);Invalidate(changed);
     }
     void BeginSelection(){
         if(editor==null || replacing)return;
