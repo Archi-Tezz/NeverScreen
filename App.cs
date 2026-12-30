@@ -9,7 +9,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly:System.Reflection.AssemblyTitle("NeverScreen")]
-[assembly:System.Reflection.AssemblyVersion("1.5.0.0")]
+[assembly:System.Reflection.AssemblyVersion("2.0.0.0")]
 [assembly:System.Reflection.AssemblyProduct("NeverScreen")]
 [assembly:System.Reflection.AssemblyCompany("Archi x NeverMoreTeam")]
 [assembly:System.Reflection.AssemblyCopyright("Archi x NeverMoreTeam")]
@@ -174,6 +174,7 @@ internal class Overlay : Form {
         oldToolsVisible=editor.Tools.Visible;replacing=true;editor.Hide();grip.Hide();editor.Tools.Hide();Cursor=Cursors.Cross;Focus();Invalidate();
     }
     protected override bool ProcessCmdKey(ref Message msg,Keys key){
+        if(editor!=null && editor.EditingText)return base.ProcessCmdKey(ref msg,key);
         if(grip!=null && grip.Dragging){if(key==Keys.Escape)grip.Finish(false);return true;}
         if(key==Keys.Escape && replacing){active=false;Capture=false;replacing=false;editor.Show();grip.Show();editor.Tools.Visible=oldToolsVisible;editor.Select();Cursor=Cursors.Default;Invalidate();return true;}
         if(key==Keys.R && editor!=null){BeginSelection();return true;}

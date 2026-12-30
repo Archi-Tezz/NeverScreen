@@ -95,6 +95,11 @@ internal class Editor : UserControl {
     Point panPoint;
     string mode="Выбор";
     Color ink=Color.FromArgb(234,67,93);
+    Color textInk=Color.White;
+    int textSize=26;
+    TextBox textInput;
+    Point textOrigin;
+    public bool EditingText {get{return textInput!=null && textInput.Focused;}}
     int selected=-1;
     Rectangle region;
     Point start,end;
@@ -154,13 +159,59 @@ internal class Editor : UserControl {
         button=Add(c,glyph,label,delegate{
             if(label=="Пикселизация" && (mode==label || SelectedMosaic())){
                 SetMode(label);ShowStrength(button);
+            } else if(label=="Текст" && mode==label){
+                ShowTextSettings(button);
             } else if(label=="Стрелка" && mode==label){
                 ShowArrowWidth(button);
             } else SetMode(label);
         });
         if(label=="Пикселизация")hints.SetToolTip(button,"Пикселизация · нажмите ещё раз для выбора силы");
+        if(label=="Текст")hints.SetToolTip(button,"Текст · повторное нажатие меняет размер и цвет");
         if(label=="Стрелка")hints.SetToolTip(button,"Стрелка · повторное нажатие меняет толщину");
         modes.Add(button);
+    }
+    void ShowTextSettings(Control button){
+        CommitText();
+        var menu=new ContextMenuStrip{Font=Theme.Font,BackColor=Theme.Panel,ForeColor=Color.WhiteSmoke,Renderer=new MenuStyle()};
+        var sizes=new ToolStripMenuItem("Размер текста");menu.Items.Add(sizes);
+        foreach(int size in new[]{14,18,22,26,32,40,52,68}){
+            int n=size;var item=new ToolStripMenuItem(n+" px"){Checked=textSize==n};item.Click+=delegate{textSize=n;};sizes.DropDownItems.Add(item);
+        }
+        var colors=new ToolStripMenuItem("Цвет текста");menu.Items.Add(colors);
+        foreach(var choice in new[]{Tuple.Create("Белый",Color.White),Tuple.Create("Чёрный",Color.Black),Tuple.Create("Красный",Color.FromArgb(234,67,93)),Tuple.Create("Жёлтый",Color.Gold)}){
+            var c=choice;var item=new ToolStripMenuItem(c.Item1){Checked=textInk.ToArgb()==c.Item2.ToArgb()};item.Click+=delegate{textInk=c.Item2;};colors.DropDownItems.Add(item);
+        }
+        colors.DropDownItems.Add("Другой цвет…",null,delegate{using(var d=new ColorDialog{Color=textInk})if(d.ShowDialog(this)==DialogResult.OK)textInk=d.Color;});
+        menu.Closed+=delegate{BeginInvoke((Action)delegate{menu.Dispose();});};
+        menu.Show(button,new Point(0,button.Height));
+    }
+    void StartText(Point origin){
+        CommitText();Fit();textOrigin=origin;
+        // Системное поле принимает ввод и IME за пределами холста; текст рисуется поверх снимка.
+        textInput=new TextBox{Multiline=true,AcceptsReturn=true,BorderStyle=BorderStyle.None,
+            Location=new Point(-100,-100),Size=new Size(2,2)};
+        canvas.Controls.Add(textInput);textInput.BringToFront();
+        textInput.TextChanged+=delegate{canvas.Invalidate();};
+        textInput.KeyUp+=delegate{canvas.Invalidate();};
+        textInput.KeyDown+=delegate(object sender,KeyEventArgs e){
+            if(e.KeyCode==Keys.Enter&&!e.Shift){e.SuppressKeyPress=true;CommitText();}
+            else if(e.KeyCode==Keys.Escape){e.SuppressKeyPress=true;CancelText();}
+        };
+        textInput.LostFocus+=delegate{CommitText();};
+        textInput.Focus();
+    }
+    void CancelText(){
+        if(textInput==null)return;
+        var input=textInput;textInput=null;canvas.Controls.Remove(input);input.Dispose();canvas.Focus();canvas.Invalidate();
+    }
+    void CommitText(){
+        if(textInput==null)return;
+        string value=textInput.Text;var origin=textOrigin;CancelText();
+        if(string.IsNullOrWhiteSpace(value))return;
+        using(var g=canvas.CreateGraphics())using(var font=new Font("Segoe UI",textSize,GraphicsUnit.Pixel)){
+            var measured=g.MeasureString(value,font,10000,StringFormat.GenericTypographic);
+            AddLayer(new Layer{Kind="Текст",Text=value,Ink=textInk,TextSize=textSize,Box=new RectangleF(origin,new SizeF(measured.Width+4,measured.Height+4))});
+        }
     }
     void ShowArrowWidth(Control button){
         var menu=new ContextMenuStrip{Font=Theme.Font,BackColor=Theme.Panel,ForeColor=Color.WhiteSmoke,Renderer=new MenuStyle()};
@@ -216,6 +267,7 @@ internal class Editor : UserControl {
     void SetZoom(float factor){viewScale=factor;scrollX=scrollY=0;canvas.Invalidate();}
     void Guard(Action action) { try{action();}catch(Exception ex){MessageBox.Show(this,ex.Message,"NeverScreen");} }
     void SetMode(string name) {
+        CommitText();
         mode=name; region=Rectangle.Empty; foreach(var b in modes) b.Active=b.AccessibleName==mode;
         canvas.Cursor=name=="Выбор"?Cursors.Default:Cursors.Cross;
         canvas.Invalidate();
@@ -239,6 +291,18 @@ internal class Editor : UserControl {
         Fit(); var g=e.Graphics; g.TranslateTransform(ox,oy); g.ScaleTransform(zoom,zoom); g.SetClip(scene.Frame);
         g.InterpolationMode=zoom>=1?InterpolationMode.NearestNeighbor:InterpolationMode.HighQualityBicubic; g.PixelOffsetMode=PixelOffsetMode.Half;
         g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;scene.Draw(g);
+        if(textInput!=null){
+            using(var font=new Font("Segoe UI",textSize,GraphicsUnit.Pixel))using(var brush=new SolidBrush(textInk)){
+                g.DrawString(textInput.Text,font,brush,textOrigin,StringFormat.GenericTypographic);
+                string before=textInput.Text.Substring(0,textInput.SelectionStart);
+                string[] lines=before.Replace("\r","").Split('\n');
+                var lineSize=g.MeasureString(lines[lines.Length-1],font,10000,StringFormat.GenericTypographic);
+                float lineHeight=font.GetHeight(g);
+                float caretX=textOrigin.X+(lines[lines.Length-1].Length==0?0:lineSize.Width);
+                float caretY=textOrigin.Y+(lines.Length-1)*lineHeight;
+                using(var pen=new Pen(textInk,Math.Max(1,1/zoom)))g.DrawLine(pen,caretX,caretY,caretX,caretY+lineHeight);
+            }
+        }
         if(selected>=0) scene.Layers[selected].Draw(g,true);
         if(dragging && IsStroke()) MakeStroke().Draw(g,false);
         var r=dragging && !IsStroke() && mode!="Выбор"?Span(start,end):region;
@@ -257,10 +321,7 @@ internal class Editor : UserControl {
         start=end=World(e.Location,false); if(!scene.Frame.Contains(start))return;
         canvas.Focus(); region=Rectangle.Empty; selected=-1;
         if(mode=="Текст") {
-            string s=Theme.Prompt(this,"Надпись","Введите текст","");
-            if(!String.IsNullOrWhiteSpace(s)) using(var g=canvas.CreateGraphics()) using(var font=new Font("Segoe UI",(float)weight*4+10,GraphicsUnit.Pixel)) {
-                AddLayer(new Layer{Kind=mode,Text=s,Ink=ink,Width=(float)weight,Box=new RectangleF(start,g.MeasureString(s,font))});
-            } return;
+            StartText(start);return;
         }
         if(mode=="Выбор") {
             selected=scene.Layers.FindLastIndex(l=>l.Hit(start)); moving=selected>=0?scene.Layers[selected]:null;
@@ -339,6 +400,7 @@ internal class Editor : UserControl {
     void CopyClose(){using(var b=scene.Render(scene.Frame))Pixels.ClipboardWrite(b);FindForm().Close();}
     void Save(){using(var b=scene.Render(scene.Frame))Notify("Сохранено в "+Settings.Save(b));}
     public bool HandleShortcut(Keys key) {
+        if(EditingText)return false;
         if(dragging)return false;
         Action a=null;
         switch(key) {

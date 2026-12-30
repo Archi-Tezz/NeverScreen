@@ -4,6 +4,12 @@
 <p align="center"><a href="https://github.com/Archi-Tezz/NeverScreen/releases/latest/download/NeverScreen.exe"><img src="docs/images/download-windows.png" width="304" alt="Скачать для Windows"></a></p>
 <p align="center">Windows 10 и 11 · Archi x NeverMoreTeam</p>
 
+<p align="center"><a href="#русский">Русский</a> · <a href="#english">English</a></p>
+
+## Русский
+
+**NeverScreen 2.0 — финальная версия.** Новые изменения не планируются, пока не будут обнаружены ошибки. Сообщить о проблеме можно через [GitHub Issues](https://github.com/Archi-Tezz/NeverScreen/issues).
+
 ![Рамка с восемью ручками выделяет карту высот. Панель NeverScreen находится справа под нижним краем.](docs/images/selection.png)
 
 ## Быстрый старт
@@ -61,6 +67,10 @@ EXE можно запускать отдельно. Для установки с
 Для этой дополнительной проверки установите компонент распознавания текста для русского языка в настройках языков Windows. Распознавание зависит от качества изображения и может ошибаться на неоднозначных надписях. Перевод по-прежнему требует интернета и подчиняется ограничениям MyMemory.
 
 ## Правки на снимке
+
+**Текст.** Выберите значок текста и щёлкните в нужном месте. При наборе видны надпись и курсор поверх снимка. Текст по умолчанию белый. **Enter** завершает ввод, **Shift+Enter** добавляет строку, **Esc** отменяет ввод. Повторно нажмите значок текста, чтобы выбрать размер и цвет для следующих надписей. Готовый текст можно перетащить в режиме «Выбор» и удалить клавишей **Delete**.
+
+![Набор белого текста непосредственно поверх выделенного снимка](docs/images/inline-text.gif)
 
 **Стрелки.** Выберите значок стрелки и проведите от начала к острию. Толщина по умолчанию — 2 пикселя. Повторно нажмите значок стрелки, чтобы выбрать 1, 2, 3, 4 или 6 пикселей для следующих стрелок. В режиме «Выбор» стрелку можно захватить за линию и переместить.
 
@@ -120,3 +130,58 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 
 - **ToolButton.cs** — значки и анимация наведения.
 - **FrameGrip.cs** — изменение размера выделения за стороны и углы.
+- **Translation.cs** — локальное распознавание текста и запросы к сервису перевода.
+
+## English
+
+**NeverScreen 2.0 is the final release.** Further changes are planned when bugs are found. Please report problems through [GitHub Issues](https://github.com/Archi-Tezz/NeverScreen/issues). The application interface is in Russian.
+
+### Download and get started
+
+1. Download [NeverScreen.exe](https://github.com/Archi-Tezz/NeverScreen/releases/latest/download/NeverScreen.exe) and run it on Windows 10 or 11. Its raven icon appears in the notification area.
+2. Press **PrtScn**, drag to select a region, and release. On laptops, **Fn+PrtScn** works when the keyboard sends the standard Print Screen event. **Ctrl+Alt+F8** is a fallback. Double-clicking the tray icon also starts a capture.
+3. Use the toolbar next to the selection. Hover over an icon for its Russian tooltip.
+4. Press **Ctrl+C** or click the gold copy button to copy the edited capture and close the overlay. Paste it with **Ctrl+V** in your destination app.
+
+### Selection and editing
+
+| Action | How to use it |
+|---|---|
+| Resize the selection | Drag a side or corner. Existing annotations stay at their screen coordinates. Press **Esc** while dragging to cancel or **Ctrl+Z** afterwards to undo. |
+| Move the selection | In Select mode, drag an empty area inside the frame. Drag an annotation to move that object instead. |
+| Start a new selection | Press **R**, use the first toolbar button, or drag outside the frame. While selecting again, **Esc** restores the previous selection and edits. |
+| Add text | Choose the text icon and click inside the capture. Type directly over the image. **Enter** commits, **Shift+Enter** inserts a line and **Esc** cancels. White is the default. Click the text icon again to choose the size or color for future text. |
+| Draw | Choose brush, arrow, line or rectangle. Line and rectangle are in the **⋯** menu. Click the arrow icon again to set its width. Use **⋯** to change stroke color or width. |
+| Blur or pixelate | Select the tool and drag a rectangle. Blur is in **⋯**. Click the pixelation icon again to choose a strength. To change an existing pixelated area, select it and click the pixelation icon. |
+| Crop | Choose the crop icon and drag the new frame. |
+| Move, rotate, resize or delete an object | Choose Select and drag the object. Rotation and proportional scaling are in **⋯ → Выбранный объект**. **Delete** removes the selected object. |
+| Paste an image | Use **Ctrl+V** for the Windows clipboard or **⋯ → Вставить файл…** for a file. |
+| Copy part or an object | Select an object or choose **⋯ → Область** and drag a region, then press **Ctrl+Shift+C**. With no selection, this copies the canvas. **Ctrl+Shift+V** pastes from the internal editor clipboard, which remains available until the application exits. |
+| Undo / redo | **Ctrl+Z / Ctrl+Y**. |
+| Copy without closing | **Enter** copies the entire capture. **Ctrl+C** copies and closes. |
+| Save | **Ctrl+S** or the disk icon saves a PNG in the configured folder. |
+| Hide or show the toolbar | **Tab**. |
+| Navigate the preview | **Ctrl+mouse wheel** changes zoom. Mouse wheel scrolls vertically, **Shift+wheel** horizontally, and middle-button drag pans. |
+
+### Translation and image quality
+
+Select English text and click **EN**. Windows OCR runs locally, then the recognized text is sent to **MyMemory** over the internet and the Russian translation is drawn over the original lines. **Ctrl+Z** restores the original. **⋯ → Скопировать текст перевода** copies the translated text, and **⋯ → Перевести в карточке** opens a translation card.
+
+Install the English Windows OCR language component for recognition. An installed Russian OCR component helps exclude existing Russian text on mixed-language captures. OCR and translation can make mistakes, and MyMemory applies request limits. The image stays on the device, but recognized text is sent to the service after pressing **EN**.
+
+PNG and the clipboard's full-color DIB preserve the capture at its original pixel dimensions. Translation overlays and other edits are rendered onto that image.
+
+### Save settings, startup and removal
+
+Right-click the tray icon and open **Сохранение** to set the folder and filename template. The default folder is Pictures → NeverScreen. Use **{date}** and **{time}** in the template. A numeric suffix prevents overwriting an existing file.
+
+The downloaded EXE can run portably. To install it for the current Windows user with startup enabled, download the source archive via **Code → Download ZIP**, extract it, open PowerShell in that folder, and run:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+Building requires Windows PowerShell, .NET Framework 4.8, its C# compiler, and the system Windows metadata files. No NuGet packages are needed. The installer copies the EXE to `%LOCALAPPDATA%\Programs\NeverScreen`, adds a shortcut to the current user's Startup folder, and starts the tray app. Exit the running app through its tray menu before updating.
+
+To disable startup, open **Win+R → shell:startup** and delete **NeverScreen.lnk**. To remove the app, exit it and delete its installed folder. Settings are stored in `HKCU\Software\NeverScreen`; saved captures remain in the configured folder.

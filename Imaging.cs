@@ -86,6 +86,7 @@ internal class Layer {
     public string Kind,Text;
     public Color Ink;
     public float Width,Angle,Scale=1;
+    public float TextSize=26;
     public RectangleF Box;
     public Bitmap Image,MosaicSource;
     public int BlockSize;
@@ -124,9 +125,9 @@ internal class Layer {
         } else using(var pen=new Pen(Ink,Width)) using(var brush=new SolidBrush(Ink)) {
             pen.StartCap=pen.EndCap=LineCap.Round; pen.LineJoin=LineJoin.Round;
             if(Kind=="Прямоугольник") g.DrawRectangle(pen,0,0,w,h);
-            else if(Kind=="Текст") using(var font=new Font("Segoe UI",Width*4+10,GraphicsUnit.Pixel)) g.DrawString(Text,font,brush,0,0);
+            else if(Kind=="Текст") using(var font=new Font("Segoe UI",TextSize,GraphicsUnit.Pixel)) g.DrawString(Text,font,brush,0,0,StringFormat.GenericTypographic);
             else if(Points!=null && Points.Count>1) {
-                if(Kind=="Стрелка") using(var cap=new AdjustableArrowCap(3,4,true)) { pen.CustomEndCap=cap; g.DrawLines(pen,Points.ToArray()); }
+                if(Kind=="Стрелка") using(var cap=new AdjustableArrowCap(4,5,true)) { pen.CustomEndCap=cap; g.DrawLines(pen,Points.ToArray()); }
                 else g.DrawLines(pen,Points.ToArray());
             } else g.FillEllipse(brush,-Width/2,-Width/2,Width,Width);
         }
