@@ -102,6 +102,11 @@ internal class Layer {
                   int x=(int)Math.Floor(pts[0].X),y=(int)Math.Floor(pts[0].Y);
                   return x>=0 && y>=0 && x<Image.Width && y<Image.Height && Image.GetPixel(x,y).A!=0;
               }
+            if((Kind=="Стрелка"||Kind=="Линия"||Kind=="Кисть") && Points!=null && Points.Count>1){
+                using(var path=new GraphicsPath())using(var pen=new Pen(Color.Black,Math.Max(Width,10/Scale))){
+                    path.AddLines(Points.ToArray());return path.IsOutlineVisible(pts[0],pen);
+                }
+            }
             var r=new RectangleF(0,0,Box.Width,Box.Height); r.Inflate(4/Scale,4/Scale); return r.Contains(pts[0]);
         }
     }
@@ -121,7 +126,7 @@ internal class Layer {
             if(Kind=="Прямоугольник") g.DrawRectangle(pen,0,0,w,h);
             else if(Kind=="Текст") using(var font=new Font("Segoe UI",Width*4+10,GraphicsUnit.Pixel)) g.DrawString(Text,font,brush,0,0);
             else if(Points!=null && Points.Count>1) {
-                if(Kind=="Стрелка") using(var cap=new AdjustableArrowCap(4,5,true)) { pen.CustomEndCap=cap; g.DrawLines(pen,Points.ToArray()); }
+                if(Kind=="Стрелка") using(var cap=new AdjustableArrowCap(3,4,true)) { pen.CustomEndCap=cap; g.DrawLines(pen,Points.ToArray()); }
                 else g.DrawLines(pen,Points.ToArray());
             } else g.FillEllipse(brush,-Width/2,-Width/2,Width,Width);
         }

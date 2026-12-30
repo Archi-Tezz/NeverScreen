@@ -88,6 +88,7 @@ internal class Editor : UserControl {
     readonly ContextMenuStrip more=new ContextMenuStrip();
     readonly List<ToolButton> modes=new List<ToolButton>();
     int weight=4;
+    int arrowWeight=2;
     static int nextBlock=12;
     float viewScale=1, scrollX, scrollY;
     bool panning;
@@ -153,10 +154,22 @@ internal class Editor : UserControl {
         button=Add(c,glyph,label,delegate{
             if(label=="Пикселизация" && (mode==label || SelectedMosaic())){
                 SetMode(label);ShowStrength(button);
+            } else if(label=="Стрелка" && mode==label){
+                ShowArrowWidth(button);
             } else SetMode(label);
         });
         if(label=="Пикселизация")hints.SetToolTip(button,"Пикселизация · нажмите ещё раз для выбора силы");
+        if(label=="Стрелка")hints.SetToolTip(button,"Стрелка · повторное нажатие меняет толщину");
         modes.Add(button);
+    }
+    void ShowArrowWidth(Control button){
+        var menu=new ContextMenuStrip{Font=Theme.Font,BackColor=Theme.Panel,ForeColor=Color.WhiteSmoke,Renderer=new MenuStyle()};
+        foreach(int width in new[]{1,2,3,4,6}){
+            int value=width;var item=new ToolStripMenuItem(width+" px"){Checked=arrowWeight==width};
+            item.Click+=delegate{arrowWeight=value;};menu.Items.Add(item);
+        }
+        menu.Closed+=delegate{BeginInvoke((Action)delegate{menu.Dispose();});};
+        menu.Show(button,new Point(0,button.Height));
     }
     bool SelectedMosaic(){return selected>=0 && scene.Layers[selected].MosaicSource!=null;}
     void ShowStrength(Control button){
@@ -235,7 +248,7 @@ internal class Editor : UserControl {
     Layer MakeStroke() {
         var pts=mode=="Кисть"?path:new List<PointF>{start,end};
         float x=pts.Min(p=>p.X),y=pts.Min(p=>p.Y);
-        return new Layer{Kind=mode,Ink=ink,Width=(float)weight,Box=new RectangleF(x,y,pts.Max(p=>p.X)-x,pts.Max(p=>p.Y)-y),
+        return new Layer{Kind=mode,Ink=ink,Width=mode=="Стрелка"?arrowWeight:weight,Box=new RectangleF(x,y,pts.Max(p=>p.X)-x,pts.Max(p=>p.Y)-y),
             Points=pts.Select(p=>new PointF(p.X-x,p.Y-y)).ToList()};
     }
     void Down(object sender,MouseEventArgs e) {
