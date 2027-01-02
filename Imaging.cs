@@ -141,7 +141,12 @@ internal class Scene {
     // Снимки истории разделяют неизменяемые растры. При перемещении заменяется только объект слоя.
     public Scene Copy() { var s=(Scene)MemberwiseClone(); s.Layers=new List<Layer>(Layers); return s; }
     public void Draw(Graphics g) {
-        g.SmoothingMode=SmoothingMode.AntiAlias; g.DrawImageUnscaled(Background,0,0);
+        g.SmoothingMode=SmoothingMode.AntiAlias;
+        var visible=Rectangle.Intersect(Frame,Rectangle.FromLTRB(
+            (int)Math.Floor(g.ClipBounds.Left)-1,(int)Math.Floor(g.ClipBounds.Top)-1,
+            (int)Math.Ceiling(g.ClipBounds.Right)+1,(int)Math.Ceiling(g.ClipBounds.Bottom)+1));
+        if(visible.Width<=0 || visible.Height<=0)return;
+        g.DrawImage(Background,visible,visible,GraphicsUnit.Pixel);
         foreach(var layer in Layers) layer.Draw(g,false);
     }
     public Bitmap Render(Rectangle r) {
