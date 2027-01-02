@@ -8,7 +8,7 @@
 
 ## Русский
 
-**NeverScreen 2.0 — финальная версия.** Новые изменения не планируются, пока не будут обнаружены ошибки. Сообщить о проблеме можно через [GitHub Issues](https://github.com/Archi-Tezz/NeverScreen/issues).
+**NeverScreen 2.1.** Исправлены рывки при выделении, перемещении и изменении размера рамки. Сообщить о проблеме можно через [GitHub Issues](https://github.com/Archi-Tezz/NeverScreen/issues).
 
 ![Рамка с восемью ручками выделяет карту высот. Панель NeverScreen находится справа под нижним краем.](docs/images/selection.png)
 
@@ -134,7 +134,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 
 ## English
 
-**NeverScreen 2.0 is the final release.** Further changes are planned when bugs are found. Please report problems through [GitHub Issues](https://github.com/Archi-Tezz/NeverScreen/issues). The application interface is in Russian.
+**NeverScreen 2.1.** This release fixes jerky updates when selecting, moving, or resizing a capture region. Please report problems through [GitHub Issues](https://github.com/Archi-Tezz/NeverScreen/issues). The application interface is in Russian.
 
 ### Download and get started
 
