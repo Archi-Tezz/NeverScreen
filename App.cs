@@ -92,13 +92,17 @@ internal class Overlay : Form {
         FormBorderStyle=FormBorderStyle.None; AutoScaleMode=AutoScaleMode.None; StartPosition=FormStartPosition.Manual;
         Bounds=bounds; TopMost=true; ShowInTaskbar=false; DoubleBuffered=true; Cursor=Cursors.Cross; KeyPreview=true;
     }
-    // Буферизуем дочерние окна вместе с оверлеем.
-    protected override CreateParams CreateParams {get{var cp=base.CreateParams;cp.ExStyle|=0x02000000;return cp;}}
+    // The editor buffers its own surface. Exclude child windows from background paints.
+    protected override CreateParams CreateParams {get{var cp=base.CreateParams;cp.Style|=0x02000000;return cp;}}
     protected override void OnPaintBackground(PaintEventArgs e){}
     protected override void Dispose(bool disposing){if(disposing)dimmed.Dispose();base.Dispose(disposing);}
     protected override void OnShown(EventArgs e){base.OnShown(e);Native.SetForegroundWindow(Handle);Activate();Focus();}
+    Rectangle SizeTag(Rectangle r) {
+        var s=TextRenderer.MeasureText(r.Width+" × "+r.Height,Theme.Font);
+        return new Rectangle(Math.Min(r.Left,Width-s.Width-12),Math.Max(0,r.Top-s.Height-7),s.Width+10,s.Height+6);
+    }
     protected override void OnPaint(PaintEventArgs e) {
-        var g=e.Graphics; g.DrawImageUnscaled(dimmed,0,0);
+        var g=e.Graphics; g.DrawImage(dimmed,e.ClipRectangle,e.ClipRectangle,GraphicsUnit.Pixel);
         if(editor!=null && !replacing){
             var border=editor.Bounds;border.Inflate(1,1);
             using(var pen=new Pen(Color.FromArgb(224,195,156)))g.DrawRectangle(pen,border.X,border.Y,border.Width-1,border.Height-1);
@@ -115,9 +119,11 @@ internal class Overlay : Form {
         }
         var r=Editor.Span(anchor,tip);
         if(active && r.Width>0 && r.Height>0) {
-            g.DrawImage(desktop,r,r,GraphicsUnit.Pixel);g.DrawRectangle(Pens.Thistle,r);
-            string size=r.Width+" × "+r.Height; var s=TextRenderer.MeasureText(size,Theme.Font);
-            var tag=new Rectangle(Math.Min(r.Left,Width-s.Width-12),Math.Max(0,r.Top-s.Height-7),s.Width+10,s.Height+6);
+            var visible=Rectangle.Intersect(r,e.ClipRectangle);
+            if(visible.Width>0 && visible.Height>0)g.DrawImage(desktop,visible,visible,GraphicsUnit.Pixel);
+            g.DrawRectangle(Pens.Thistle,r);
+            string size=r.Width+" × "+r.Height;
+            var tag=SizeTag(r);
             using(var brush=new SolidBrush(Theme.Panel))g.FillRectangle(brush,tag);TextRenderer.DrawText(g,size,Theme.Font,tag,Color.White);
         } else {
             var screen=Screen.FromPoint(Cursor.Position).Bounds;
@@ -130,7 +136,22 @@ internal class Overlay : Form {
         if(pendingSelection && (Math.Abs(e.X-anchor.X)>=SystemInformation.DragSize.Width/2 || Math.Abs(e.Y-anchor.Y)>=SystemInformation.DragSize.Height/2)){
             pendingSelection=false;BeginSelection();active=true;
         }
-        if(active){tip=e.Location;Invalidate();}
+        if(active && tip!=e.Location){
+            var before=Editor.Span(anchor,tip);
+            tip=e.Location;
+            var after=Editor.Span(anchor,tip);
+            if(before.Width==0 || before.Height==0 || after.Width==0 || after.Height==0){Invalidate();return;}
+            // Only the moving edges and the two size labels need repainting.
+            var common=Rectangle.Intersect(before,after);
+            common.Inflate(-2,-2);
+            using(var dirty=new Region(Rectangle.Inflate(before,2,2))){
+                dirty.Union(Rectangle.Inflate(after,2,2));
+                if(common.Width>0 && common.Height>0)dirty.Exclude(common);
+                dirty.Union(SizeTag(before));
+                dirty.Union(SizeTag(after));
+                Invalidate(dirty);
+            }
+        }
     }
     protected override void OnMouseUp(MouseEventArgs e){
         if(e.Button!=MouseButtons.Left)return;
