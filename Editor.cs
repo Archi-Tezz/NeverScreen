@@ -106,9 +106,16 @@ internal class Editor : UserControl {
     List<PointF> path;
     Layer moving;
     bool dragging;
-    bool movingFrame;
-    Point frameMouseStart;
-    Rectangle frameStart;
+    public event Action<Point> MoveFrameRequested;
+    public void DrawFramePreview(Graphics g,Rectangle frame){
+        var state=g.Save();
+        try {
+            g.IntersectClip(frame);
+            g.DrawImage(scene.Background,frame,frame,GraphicsUnit.Pixel);
+            g.SmoothingMode=SmoothingMode.AntiAlias;
+            foreach(var layer in scene.Layers)layer.Draw(g,false);
+        } finally {g.Restore(state);}
+    }
     float zoom,ox,oy;
     Scene beforeResize;
     public void BeginResizeFrame(){beforeResize=scene;scene=scene.Copy();}
@@ -137,8 +144,7 @@ internal class Editor : UserControl {
         canvas.MouseCaptureChanged+=delegate{
             if(canvas.Capture)return;
             panning=false;
-            if(movingFrame){movingFrame=false;dragging=false;EndResizeFrame(false);}
-            else if(dragging){dragging=false;canvas.Invalidate();}
+            if(dragging){dragging=false;canvas.Invalidate();}
         };
         canvas.MouseWheel+=delegate(object sender,MouseEventArgs e){
             if(dragging)return;
@@ -328,19 +334,12 @@ internal class Editor : UserControl {
         }
         if(mode=="Выбор") {
             selected=scene.Layers.FindLastIndex(l=>l.Hit(start)); moving=selected>=0?scene.Layers[selected]:null;
-            if(moving==null){movingFrame=true;frameMouseStart=canvas.PointToScreen(e.Location);frameStart=Frame;BeginResizeFrame();}
+            if(moving==null && MoveFrameRequested!=null){MoveFrameRequested(canvas.PointToScreen(e.Location));return;}
         }
         dragging=true; canvas.Capture=true; path=new List<PointF>{start}; canvas.Invalidate();
     }
     void MoveMouse(object sender,MouseEventArgs e) {
         if(panning){scrollX+=panPoint.X-e.X;scrollY+=panPoint.Y-e.Y;panPoint=e.Location;canvas.Invalidate();return;}
-        if(movingFrame){
-            var point=canvas.PointToScreen(e.Location);
-            int x=Math.Max(0,Math.Min(scene.Background.Width-frameStart.Width,frameStart.X+point.X-frameMouseStart.X));
-            int y=Math.Max(0,Math.Min(scene.Background.Height-frameStart.Height,frameStart.Y+point.Y-frameMouseStart.Y));
-            PreviewFrame(new Rectangle(x,y,frameStart.Width,frameStart.Height));
-            return;
-        }
         if(!dragging)return; end=World(e.Location,true);
         if(mode=="Кисть" && path[path.Count-1]!=(PointF)end) path.Add(end);
         if(mode=="Выбор" && moving!=null && start!=end) {
@@ -350,7 +349,6 @@ internal class Editor : UserControl {
         canvas.Invalidate();
     }
     void Up(object sender,MouseEventArgs e) {
-        if(movingFrame && e.Button==MouseButtons.Left){MoveMouse(sender,e);movingFrame=false;dragging=false;canvas.Capture=false;EndResizeFrame(true);return;}
         if(panning && e.Button==MouseButtons.Middle){panning=false;canvas.Capture=false;return;}
         if(!dragging || e.Button!=MouseButtons.Left)return; MoveMouse(sender,e); dragging=false; canvas.Capture=false;
         var r=Span(start,end);
