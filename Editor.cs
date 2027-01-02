@@ -109,8 +109,6 @@ internal class Editor : UserControl {
     bool movingFrame;
     Point frameMouseStart;
     Rectangle frameStart;
-    Rectangle pendingMove;
-    readonly Timer moveTimer=new Timer{Interval=16};
     float zoom,ox,oy;
     Scene beforeResize;
     public void BeginResizeFrame(){beforeResize=scene;scene=scene.Copy();}
@@ -122,7 +120,6 @@ internal class Editor : UserControl {
     }
     public Editor(Bitmap capture,Rectangle frame) {
         scene=new Scene{Background=capture,Frame=frame};
-        moveTimer.Tick+=delegate{moveTimer.Stop();if(movingFrame)PreviewFrame(pendingMove);};
         AutoScaleMode=AutoScaleMode.None; Font=Theme.Font;
         var bar=Tools;bar.WrapContents=false;bar.AutoSize=true;bar.AutoSizeMode=AutoSizeMode.GrowAndShrink;
         Add(bar,"\uE7C3","Выделить заново · R",delegate{if(Reselect!=null)Reselect();});
@@ -137,6 +134,12 @@ internal class Editor : UserControl {
         Add(bar,"\uE8C8","Скопировать снимок и закрыть · Ctrl+C",CopyClose,true);
         canvas.Dock=DockStyle.Fill;Controls.Add(canvas);
         canvas.Paint+=PaintCanvas; canvas.MouseDown+=Down; canvas.MouseMove+=MoveMouse; canvas.MouseUp+=Up;
+        canvas.MouseCaptureChanged+=delegate{
+            if(canvas.Capture)return;
+            panning=false;
+            if(movingFrame){movingFrame=false;dragging=false;EndResizeFrame(false);}
+            else if(dragging){dragging=false;canvas.Invalidate();}
+        };
         canvas.MouseWheel+=delegate(object sender,MouseEventArgs e){
             if(dragging)return;
             if((ModifierKeys&Keys.Control)!=0){SetZoom(e.Delta>0?(zoom<1?1:Math.Min(8,zoom*2)):(zoom<=1?0:zoom/2));return;}
@@ -145,7 +148,7 @@ internal class Editor : UserControl {
         SetMode(mode);
     }
     protected override void Dispose(bool disposing) {
-        if(disposing){moveTimer.Dispose();CancelTranslation();translationStatus.Dispose();hints.Dispose();more.Dispose();Tools.Dispose();foreach(var b in owned)b.Dispose();}
+        if(disposing){CancelTranslation();translationStatus.Dispose();hints.Dispose();more.Dispose();Tools.Dispose();foreach(var b in owned)b.Dispose();}
         base.Dispose(disposing);
     }
     void Notify(string message){if(Tools.Visible)hints.Show(message,Tools,new Point(2,Tools.Height+2),1800);}
@@ -288,7 +291,7 @@ internal class Editor : UserControl {
     }
     public static Rectangle Span(Point a,Point b) { return Rectangle.FromLTRB(Math.Min(a.X,b.X),Math.Min(a.Y,b.Y),Math.Max(a.X,b.X),Math.Max(a.Y,b.Y)); }
     void PaintCanvas(object sender,PaintEventArgs e) {
-        Fit(); var g=e.Graphics; g.TranslateTransform(ox,oy); g.ScaleTransform(zoom,zoom); g.SetClip(scene.Frame);
+        Fit(); var g=e.Graphics; g.TranslateTransform(ox,oy); g.ScaleTransform(zoom,zoom); g.IntersectClip(scene.Frame);
         g.InterpolationMode=zoom>=1?InterpolationMode.NearestNeighbor:InterpolationMode.HighQualityBicubic; g.PixelOffsetMode=PixelOffsetMode.Half;
         g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;scene.Draw(g);
         if(textInput!=null){
@@ -325,7 +328,7 @@ internal class Editor : UserControl {
         }
         if(mode=="Выбор") {
             selected=scene.Layers.FindLastIndex(l=>l.Hit(start)); moving=selected>=0?scene.Layers[selected]:null;
-            if(moving==null){movingFrame=true;frameMouseStart=canvas.PointToScreen(e.Location);frameStart=Frame;pendingMove=Frame;BeginResizeFrame();}
+            if(moving==null){movingFrame=true;frameMouseStart=canvas.PointToScreen(e.Location);frameStart=Frame;BeginResizeFrame();}
         }
         dragging=true; canvas.Capture=true; path=new List<PointF>{start}; canvas.Invalidate();
     }
@@ -335,8 +338,8 @@ internal class Editor : UserControl {
             var point=canvas.PointToScreen(e.Location);
             int x=Math.Max(0,Math.Min(scene.Background.Width-frameStart.Width,frameStart.X+point.X-frameMouseStart.X));
             int y=Math.Max(0,Math.Min(scene.Background.Height-frameStart.Height,frameStart.Y+point.Y-frameMouseStart.Y));
-            pendingMove=new Rectangle(x,y,frameStart.Width,frameStart.Height);
-            if(!moveTimer.Enabled)moveTimer.Start();return;
+            PreviewFrame(new Rectangle(x,y,frameStart.Width,frameStart.Height));
+            return;
         }
         if(!dragging)return; end=World(e.Location,true);
         if(mode=="Кисть" && path[path.Count-1]!=(PointF)end) path.Add(end);
@@ -347,7 +350,7 @@ internal class Editor : UserControl {
         canvas.Invalidate();
     }
     void Up(object sender,MouseEventArgs e) {
-        if(movingFrame && e.Button==MouseButtons.Left){MoveMouse(sender,e);moveTimer.Stop();PreviewFrame(pendingMove);movingFrame=false;dragging=false;canvas.Capture=false;EndResizeFrame(true);return;}
+        if(movingFrame && e.Button==MouseButtons.Left){MoveMouse(sender,e);movingFrame=false;dragging=false;canvas.Capture=false;EndResizeFrame(true);return;}
         if(panning && e.Button==MouseButtons.Middle){panning=false;canvas.Capture=false;return;}
         if(!dragging || e.Button!=MouseButtons.Left)return; MoveMouse(sender,e); dragging=false; canvas.Capture=false;
         var r=Span(start,end);
