@@ -106,20 +106,15 @@ internal class Overlay : Form {
         if(movePreview){
             editor.DrawFramePreview(g,moveBounds);
             g.DrawRectangle(Pens.Wheat,moveBounds);
+            if(resizeEdges!=0){
+                using(var brush=new SolidBrush(Theme.Panel))g.FillRectangle(brush,resizeLabel);
+                TextRenderer.DrawText(g,moveBounds.Width+" × "+moveBounds.Height+" px",Theme.Font,resizeLabel,Color.Wheat);
+            }
             return;
         }
         if(editor!=null && !replacing){
             var border=editor.Bounds;border.Inflate(1,1);
             using(var pen=new Pen(Color.FromArgb(224,195,156)))g.DrawRectangle(pen,border.X,border.Y,border.Width-1,border.Height-1);
-            if(grip.Dragging){
-                string size=editor.Width+" × "+editor.Height+" px";
-                var s=TextRenderer.MeasureText(size,Theme.Font);
-                var tag=new Rectangle(Math.Max(monitor.Left,Math.Min(border.Left,monitor.Right-s.Width-12)),
-                    border.Top-s.Height-10,s.Width+10,s.Height+6);
-                if(tag.Top<monitor.Top)tag.Y=border.Bottom+5;
-                using(var brush=new SolidBrush(Theme.Panel))g.FillRectangle(brush,tag);
-                TextRenderer.DrawText(g,size,Theme.Font,tag,Color.Wheat);
-            }
             return;
         }
         var r=Editor.Span(anchor,tip);
@@ -172,25 +167,40 @@ internal class Overlay : Form {
         Controls.Add(editor);Controls.Add(grip);grip.BringToFront();Controls.Add(editor.Tools);editor.Tools.BringToFront();
         editor.FrameChanged+=PositionEditor;editor.Reselect+=BeginSelection;editor.TranslateSelection+=ShowTranslation;
         editor.MoveFrameRequested+=StartMove;
+        grip.ResizeRequested+=delegate(Point origin,int edges){
+            StartMove(origin);resizeEdges=edges;Cursor=grip.Cursor;
+            var size=TextRenderer.MeasureText("88888 × 88888 px",Theme.Font);
+            size.Width+=12;size.Height+=6;
+            var frame=editor.Frame;
+            int y=frame.Top-size.Height-6;
+            if(y<monitor.Top)y=Math.Min(monitor.Bottom-size.Height,frame.Bottom+6);
+            resizeLabel=new Rectangle(Math.Max(monitor.Left,Math.Min(frame.Left,monitor.Right-size.Width)),y,size.Width,size.Height);
+        };
         PositionEditor();editor.Select();Cursor=Cursors.Default;Invalidate();
     }
     bool movePending,movePreview,moveToolsVisible;
+    int resizeEdges;
+    Rectangle resizeLabel;
     Point moveOrigin;
     Rectangle moveBounds;
     void StartMove(Point screenPoint){
-        moveOrigin=PointToClient(screenPoint);moveBounds=editor.Frame;
+        resizeEdges=0;moveOrigin=PointToClient(screenPoint);moveBounds=editor.Frame;
         movePending=true;Capture=true;
     }
     void UpdateMove(Point p){
         var frame=editor.Frame;
+        if(resizeEdges!=0)frame=grip.ResizeBounds(frame,resizeEdges,p.X-moveOrigin.X,p.Y-moveOrigin.Y);
+        else {
         frame.X=Math.Max(0,Math.Min(ClientSize.Width-frame.Width,frame.X+p.X-moveOrigin.X));
         frame.Y=Math.Max(0,Math.Min(ClientSize.Height-frame.Height,frame.Y+p.Y-moveOrigin.Y));
+        }
         if(frame==moveBounds)return;
         if(!movePreview){
             movePreview=true;moveToolsVisible=editor.Tools.Visible;
             editor.CancelTranslation();HideTranslation();
             editor.Hide();grip.Hide();editor.Tools.Hide();
         }
+        if(resizeEdges!=0)Invalidate(resizeLabel);
         var old=moveBounds;moveBounds=frame;
         var common=Rectangle.Intersect(old,frame);common.Inflate(-2,-2);
         using(var dirty=new Region(Rectangle.Inflate(old,2,2))){
@@ -200,7 +210,7 @@ internal class Overlay : Form {
         }
     }
     void FinishMove(bool commit){
-        movePending=false;Capture=false;
+        movePending=false;Capture=false;resizeEdges=0;Cursor=Cursors.Default;
         if(!movePreview)return;
         movePreview=false;
         if(commit && editor.Frame!=moveBounds){
@@ -243,7 +253,6 @@ internal class Overlay : Form {
     protected override bool ProcessCmdKey(ref Message msg,Keys key){
         if(movePending){if(key==Keys.Escape)FinishMove(false);return true;}
         if(editor!=null && editor.EditingText)return base.ProcessCmdKey(ref msg,key);
-        if(grip!=null && grip.Dragging){if(key==Keys.Escape)grip.Finish(false);return true;}
         if(key==Keys.Escape && replacing){active=false;Capture=false;replacing=false;editor.Show();grip.Show();editor.Tools.Visible=oldToolsVisible;editor.Select();Cursor=Cursors.Default;Invalidate();return true;}
         if(key==Keys.R && editor!=null){BeginSelection();return true;}
         if(key==Keys.Escape){Close();return true;}
