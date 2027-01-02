@@ -103,6 +103,11 @@ internal class Overlay : Form {
     }
     protected override void OnPaint(PaintEventArgs e) {
         var g=e.Graphics; g.DrawImage(dimmed,e.ClipRectangle,e.ClipRectangle,GraphicsUnit.Pixel);
+        if(movePreview){
+            editor.DrawFramePreview(g,moveBounds);
+            g.DrawRectangle(Pens.Wheat,moveBounds);
+            return;
+        }
         if(editor!=null && !replacing){
             var border=editor.Bounds;border.Inflate(1,1);
             using(var pen=new Pen(Color.FromArgb(224,195,156)))g.DrawRectangle(pen,border.X,border.Y,border.Width-1,border.Height-1);
@@ -133,6 +138,7 @@ internal class Overlay : Form {
     }
     protected override void OnMouseDown(MouseEventArgs e){if(e.Button==MouseButtons.Right){Close();return;} if(e.Button==MouseButtons.Left){anchor=tip=e.Location;pendingSelection=editor!=null&&!replacing;active=!pendingSelection;Capture=true;Invalidate();}}
     protected override void OnMouseMove(MouseEventArgs e){
+        if(movePending){UpdateMove(e.Location);return;}
         if(pendingSelection && (Math.Abs(e.X-anchor.X)>=SystemInformation.DragSize.Width/2 || Math.Abs(e.Y-anchor.Y)>=SystemInformation.DragSize.Height/2)){
             pendingSelection=false;BeginSelection();active=true;
         }
@@ -155,6 +161,7 @@ internal class Overlay : Form {
     }
     protected override void OnMouseUp(MouseEventArgs e){
         if(e.Button!=MouseButtons.Left)return;
+        if(movePending){UpdateMove(e.Location);FinishMove(true);return;}
         if(pendingSelection){pendingSelection=false;Capture=false;return;}
         if(!active)return;active=false;Capture=false;
         var r=Rectangle.Intersect(ClientRectangle,Editor.Span(anchor,e.Location));
@@ -164,7 +171,46 @@ internal class Overlay : Form {
         editor=new Editor(desktop,r);grip=new FrameGrip(editor,ClientRectangle);
         Controls.Add(editor);Controls.Add(grip);grip.BringToFront();Controls.Add(editor.Tools);editor.Tools.BringToFront();
         editor.FrameChanged+=PositionEditor;editor.Reselect+=BeginSelection;editor.TranslateSelection+=ShowTranslation;
+        editor.MoveFrameRequested+=StartMove;
         PositionEditor();editor.Select();Cursor=Cursors.Default;Invalidate();
+    }
+    bool movePending,movePreview,moveToolsVisible;
+    Point moveOrigin;
+    Rectangle moveBounds;
+    void StartMove(Point screenPoint){
+        moveOrigin=PointToClient(screenPoint);moveBounds=editor.Frame;
+        movePending=true;Capture=true;
+    }
+    void UpdateMove(Point p){
+        var frame=editor.Frame;
+        frame.X=Math.Max(0,Math.Min(ClientSize.Width-frame.Width,frame.X+p.X-moveOrigin.X));
+        frame.Y=Math.Max(0,Math.Min(ClientSize.Height-frame.Height,frame.Y+p.Y-moveOrigin.Y));
+        if(frame==moveBounds)return;
+        if(!movePreview){
+            movePreview=true;moveToolsVisible=editor.Tools.Visible;
+            editor.CancelTranslation();HideTranslation();
+            editor.Hide();grip.Hide();editor.Tools.Hide();
+        }
+        var old=moveBounds;moveBounds=frame;
+        var common=Rectangle.Intersect(old,frame);common.Inflate(-2,-2);
+        using(var dirty=new Region(Rectangle.Inflate(old,2,2))){
+            dirty.Union(Rectangle.Inflate(frame,2,2));
+            if(common.Width>0 && common.Height>0)dirty.Exclude(common);
+            Invalidate(dirty);
+        }
+    }
+    void FinishMove(bool commit){
+        movePending=false;Capture=false;
+        if(!movePreview)return;
+        movePreview=false;
+        if(commit && editor.Frame!=moveBounds){
+            editor.BeginResizeFrame();editor.PreviewFrame(moveBounds);editor.EndResizeFrame(true);
+        }
+        editor.Show();grip.Show();editor.Tools.Visible=moveToolsVisible;editor.Select();Invalidate();
+    }
+    protected override void OnMouseCaptureChanged(EventArgs e){
+        base.OnMouseCaptureChanged(e);
+        if(movePending && !Capture)FinishMove(false);
     }
     void PositionEditor(){
         HideTranslation();
@@ -195,6 +241,7 @@ internal class Overlay : Form {
         oldToolsVisible=editor.Tools.Visible;replacing=true;editor.Hide();grip.Hide();editor.Tools.Hide();Cursor=Cursors.Cross;Focus();Invalidate();
     }
     protected override bool ProcessCmdKey(ref Message msg,Keys key){
+        if(movePending){if(key==Keys.Escape)FinishMove(false);return true;}
         if(editor!=null && editor.EditingText)return base.ProcessCmdKey(ref msg,key);
         if(grip!=null && grip.Dragging){if(key==Keys.Escape)grip.Finish(false);return true;}
         if(key==Keys.Escape && replacing){active=false;Capture=false;replacing=false;editor.Show();grip.Show();editor.Tools.Visible=oldToolsVisible;editor.Select();Cursor=Cursors.Default;Invalidate();return true;}
